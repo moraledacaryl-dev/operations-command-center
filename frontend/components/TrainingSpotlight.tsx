@@ -42,7 +42,7 @@ export function TrainingSpotlight({
   const popoverRef = useRef<HTMLElement | null>(null);
   const [popoverHeight, setPopoverHeight] = useState(280);
   const [rect, setRect] = useState<DOMRect | null>(null);
-  const [screen, setScreen] = useState({ width: 1100, height: 760 });
+  const [screen, setScreen] = useState(() => ({ width: typeof window === "undefined" ? 1100 : window.innerWidth, height: typeof window === "undefined" ? 760 : window.innerHeight }));
 
   useEffect(() => {
     const node = popoverRef.current;
