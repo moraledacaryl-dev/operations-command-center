@@ -73,6 +73,7 @@ test('dismissal is optional, and any trainee can restart the guided lesson', asy
   await expect(page.getByTestId('training-spotlight')).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('training-spotlight')).toHaveCount(0);
+  await page.getByText('Learning tools and trainer review', { exact: true }).click();
   await page.getByTestId('show-lesson-arrows').click();
   await expect(page.getByTestId('training-spotlight')).toContainText('Step 1: Read');
   await page.getByTestId('repeat-current-lesson').click();

@@ -111,10 +111,11 @@ export function TrainingSpotlight({
     : 24;
   const top = Math.max(12, Math.min(preferredTop, screen.height - boxHeight - clearance));
   const goesAbove = Boolean(rect && top < rect.top);
-  const style: CSSProperties = { width: boxWidth, left, top, maxHeight };
+  const rail = screen.width >= 1200;
+  const style: CSSProperties = rail ? { width: 350, right: 16, top: 96, maxHeight: screen.height - 120 } : { width: boxWidth, left, top, maxHeight };
 
   return <div className="training-spotlight-layer" data-testid={testId}>
-    {rect && <span className={'training-spotlight-arrow' + (goesAbove ? ' arrow-down' : '')}
+    {rect && !rail && <span className={'training-spotlight-arrow' + (goesAbove ? ' arrow-down' : '')}
       style={{ position: 'fixed', left: left + 22, top: goesAbove ? top + boxHeight : Math.max(0, top - 30), bottom: 'auto' }}
       aria-hidden="true">➜</span>}
     <aside ref={popoverRef} className="training-spotlight-popover" style={style} aria-label="Interactive lesson guidance">
@@ -131,7 +132,7 @@ export function TrainingSpotlight({
         {onRepeat && <button type="button" className="training-spotlight-again"
           onClick={onRepeat}>{repeatLabel || 'Repeat lesson'}</button>}
       </div>
-      {rect && <span className="training-spotlight-instruction">Follow the orange outline and arrow. Use the actual control—it will advance when you complete the step.</span>}
+      {rect && !rail && <span className="training-spotlight-instruction">Follow the orange outline and arrow. Use the actual control—it will advance when you complete the step.</span>}
     </aside>
   </div>;
 }
