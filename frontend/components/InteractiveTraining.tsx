@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Entity } from '@/lib/api';
+import { OperationsTrainingRestart } from '@/components/OperationsTrainingRestart';
 import { hasCapability } from '@/lib/capabilities';
 import { availableTrainingLessons, TRAINING_LESSONS } from '@/lib/interactive-training';
 import type { TrainingStep } from '@/lib/interactive-training';
@@ -611,6 +612,7 @@ export function InteractiveTraining({ user, path }: { user: Entity; path: string
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') { if (active) exit(); else setMenuOpen(false); return; }
       if (!active || event.altKey || event.metaKey || event.ctrlKey) return;
       const editing = event.target instanceof HTMLElement && Boolean(event.target.closest('input,textarea,select,[contenteditable="true"]'));
@@ -659,6 +661,7 @@ export function InteractiveTraining({ user, path }: { user: Entity; path: string
     (controls[0] || library)?.focus();
 
     const trapTab = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       if (event.key !== 'Tab') return;
       const nodes = focusable();
       if (!nodes.length) { event.preventDefault(); library?.focus(); return; }
@@ -808,6 +811,7 @@ export function InteractiveTraining({ user, path }: { user: Entity; path: string
             onClick={startNextLesson}>{lessonNumber < lessons.length ? 'Go to Lesson ' + (lessonNumber + 1) + ' →' : 'See finished lessons'}</button>
           <button type="button" className="ops-course-quiet" data-testid="course-repeat-lesson" onClick={() => repeatCourseLesson(course.lessonId)}>↻ Repeat this lesson</button>
         </>}
+        <OperationsTrainingRestart user={user}/>
       </section>
     </div>}
     {!paused && course?.stage === 'tour' && !active && <div className="ops-course-backdrop">
@@ -845,6 +849,7 @@ export function InteractiveTraining({ user, path }: { user: Entity; path: string
         <summary>Need help with this practice?</summary><p>{practicePlan.help}</p><p>{practicePlan.checks}</p>
       </details>}
       <button type="button" className="ops-course-restart" onClick={restartCurrentLessonSafely}>Page not working? Start lesson again</button>
+      <OperationsTrainingRestart user={user}/>
     </div>}
     {menuOpen && !active && <div className="ops-guide-library-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setMenuOpen(false); }}>
       <section ref={libraryRef} className="ops-guide-library" role="dialog" aria-modal="true" aria-label="Interactive staff training" tabIndex={-1}>
@@ -899,6 +904,7 @@ export function InteractiveTraining({ user, path }: { user: Entity; path: string
           }}>Practise using the handbook</button>
         </div>
         <p className="ops-guide-footer-note"><button type="button" className="ops-guide-more" onClick={() => { setMenuOpen(false); router.push('/training'); }}>More practice: work situations</button></p>
+        <OperationsTrainingRestart user={user}/>
         <p className="ops-guide-footer-note">Finish each lesson and its practice before moving on. A training report is not approval to work on live records.</p>
       </section>
     </div>}

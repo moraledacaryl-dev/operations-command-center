@@ -51,6 +51,7 @@ test('actual colleague approvals require both decisions and survive a fresh atte
 });
 test('trainer saves a private complete copy and stages it without replacing current saved work',async({page})=>{
  const user=await setup(page,'project-plan','TRN-PROJECT-'+suffix(),'/training');
+ await page.getByText('Learning tools and trainer review',{exact:true}).click();
  await page.getByRole('button',{name:/Staff training results/}).click();const transfer=page.getByRole('region',{name:'Move training',exact:true});await expect(transfer).toBeVisible();
  await transfer.getByLabel('New copy password',{exact:true}).fill('private-training-copy-20261127');await transfer.getByLabel('Confirm password',{exact:true}).fill('private-training-copy-20261127');
  const downloading=page.waitForEvent('download');await transfer.getByRole('button',{name:'Save complete training copy',exact:true}).click();const download=await downloading;const path=await download.path();expect(path).toBeTruthy();

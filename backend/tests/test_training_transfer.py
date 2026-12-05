@@ -171,3 +171,31 @@ def test_import_invalidates_prior_destination_sessions_without_changing_copied_a
     identity['restore_id']='2'*32;(state/'private/training-profile.json').write_text(json.dumps(identity))
     assert restored_session_secret(state,base)!=first
     assert roster.read_bytes()==before
+
+
+def test_restart_archives_only_current_login_and_survives_sign_in(old_training,monkeypatch):
+    from sqlalchemy import create_engine,text
+    from sqlalchemy.orm import Session
+    from app import models
+    from app.routers.training_transfer import RestartRequest,restart,profile
+    state,database,_=old_training;monkeypatch.setenv('TRAINING_STATE_DIR',str(state))
+    identity=profile_identity(state);identity['restore_id']='d'*32
+    (state/'private/training-profile.json').write_text(json.dumps(identity))
+    engine=create_engine('sqlite:///'+str(database))
+    with Session(engine) as db:
+        user=db.query(models.User).first();other=db.query(models.User).filter(models.User.id!=user.id).first()
+        first=f'ho-ops-structured-course-v2:{user.id}';second=f'ho-ops-structured-course-v2:{other.id}'
+        (state/'private/restored-learning-state.json').write_text(json.dumps({'profile_id':identity['id'],'restore_id':identity['restore_id'],'storage':{first:'{"passed":["orientation"]}',second:'{"other":true}'}}))
+        password=user.password_hash
+        result=restart(RestartRequest(confirmation='RESTART',learning_state={first:'{"passed":["orientation"]}',second:'{"other":true}'}),user=user,db=db)
+        assert profile(user=user,db=db)['restart_id']==result['restart_id']
+        assert profile(user=user,db=db)['storage']=={}
+        assert profile(user=other,db=db)['storage']=={second:'{"other":true}'}
+        snapshot=json.loads(db.execute(text('SELECT snapshot FROM training_course_restarts WHERE id=:id'),{'id':result['restart_id']}).scalar())
+        assert set(snapshot['browser'])=={first} and set(snapshot['restored'])=={first}
+        assert user.password_hash==password
+    with Session(engine) as resumed:
+        user=resumed.get(models.User,user.id)
+        assert profile(user=user,db=resumed)['restart_id']==result['restart_id']
+    assert contents(database)=='keep this'
+    engine.dispose()

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { OperationsTrainingRestart } from '@/components/OperationsTrainingRestart';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getStoredUser } from '@/lib/session';
@@ -79,6 +80,7 @@ export default function PracticeTrainingPage() {
   const [search, setSearch] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('All');
   const [levelFilter, setLevelFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [guided, setGuided] = useState(true);
   const [guideMode, setGuideMode] = useState<'off' | 'welcome' | 'brief' | 'guided'>('off');
   const [hintsUsed, setHintsUsed] = useState(0);
@@ -166,11 +168,13 @@ export default function PracticeTrainingPage() {
 
   const scenarios = useMemo(() => practiceScenariosFor(user || {}), [user]);
   const filteredScenarios = useMemo(() => scenarios.filter(s => {
+    if (statusFilter === 'remaining' && progress[s.id]) return false;
+    if (statusFilter === 'completed' && !progress[s.id]) return false;
     if (departmentFilter !== 'All' && s.department !== departmentFilter) return false;
     if (levelFilter !== 'All' && String(s.level || 1) !== levelFilter) return false;
     const query = search.trim().toLowerCase();
     return !query || [s.title, s.situation, s.reference, s.skill || ''].some(v => v.toLowerCase().includes(query));
-  }), [scenarios, departmentFilter, levelFilter, search]);
+  }), [scenarios, departmentFilter, levelFilter, search, statusFilter, progress]);
   const availableDepartments = useMemo(() => Array.from(new Set(scenarios.map(s => s.department))), [scenarios]);
   const myDepartments = useMemo(() => (user?.departments || []).map((d: Entity) => String(d.name || '')).filter((name: string, index: number, all: string[]) => name && all.indexOf(name) === index && availableDepartments.some(department => department === name)), [user, availableDepartments]);
   const totalErrors = scenarios.reduce((count, s) => count + (progress[s.id]?.mistakes || 0), 0);
@@ -407,6 +411,7 @@ export default function PracticeTrainingPage() {
     switchScenario(next.id);
   }
 
+  const suggestedScenario = scenarios.find(s => !progress[s.id] && scenarioStarted(s.id)) || scenarios.find(s => !progress[s.id]);
   const reasoningReady = Boolean(reasoning.consequence && reasoning.timing);
   const lessonStage = selected ? scenarioCoachStage(selected, phase, answers, result, !guided || reasoningReady, Boolean(reasoning.consequence)) : null;
   if (process.env.NEXT_PUBLIC_TRAINING_MODE !== 'true') return <p>Hands-on training is available only inside the isolated fictional training application.</p>;
@@ -418,11 +423,11 @@ export default function PracticeTrainingPage() {
         <h1>Practice common work situations</h1>
         <p>Read a work situation. Choose what to do, then write a note for the next shift. You will see what you got right and what to check again.</p>
         <p className="practice-safe"><strong>FOR PRACTICE ONLY.</strong> Use made-up guest and staff details. Nothing here changes the resort&apos;s live records.</p>
-        <p data-testid="training-build-version" className="practice-build-version">
+        <details className="practice-course-details"><summary>Course information and reference</summary><p data-testid="training-build-version" className="practice-build-version">
           Training build: <code>{(process.env.NEXT_PUBLIC_TRAINING_BUILD_SHA || 'local-development').slice(0, 12)}</code>.
           If your installer looks different, compare this number with the GitHub release you installed.
         </p>
-        <p>Need to check a procedure? <Link href="/staff-guide">Open Staff Guide</Link> for published reference instructions. Training practice and policy acknowledgment are separate.</p>
+        <p>Need to check a procedure? <Link href="/staff-guide">Open Staff Guide</Link> for published reference instructions. Training practice and policy acknowledgment are separate.</p></details>
       </div>
       <div className="practice-progress" aria-label={completedCount + ' of ' + scenarios.length + ' scenarios complete'}>
         <strong>{completedCount} / {scenarios.length}</strong>
@@ -439,6 +444,9 @@ export default function PracticeTrainingPage() {
       </div>
     </header>
 
+    <section className="practice-next" aria-label="Your next training task"><div><span className="practice-eyebrow">Your next step</span><h2>{suggestedScenario?.title || "Your situations are complete"}</h2><p>{suggestedScenario ? scenarioStarted(suggestedScenario.id) ? "Your unfinished answers stay saved on this computer." : "Read the situation, practise the decision, then review your feedback." : "Review your results with your trainer or repeat a situation below."}</p></div>{suggestedScenario && <button className="practice-primary" type="button" onClick={() => { switchScenario(suggestedScenario.id); closeGuide(); document.getElementById('practice-situation-list')?.scrollIntoView({block:'start',behavior:'smooth'}); }}>{scenarioStarted(suggestedScenario.id) ? "Resume situation" : "Start next situation"}</button>}</section>
+    <details className="practice-learning-tools"><summary>Learning tools and trainer review</summary>
+    <OperationsTrainingRestart user={user}/>
     <section className="practice-start-here" data-testid="training-start-here">
       <div><strong>Start here</strong><p>First, learn where to click in the practice app. Then come back to try a work situation. The app will guide you through the steps.</p></div>
       <div className="practice-start-buttons">
@@ -468,6 +476,7 @@ export default function PracticeTrainingPage() {
       </Link>
     </section>
 
+    </details>
     <div className="practice-layout">
       <aside className="practice-catalog" id="practice-situation-list" aria-label="Choose a training scenario">
         <div className="practice-side-title"><h2>Choose a situation</h2><span>{user.name || 'Trainee'}</span></div>
@@ -488,7 +497,8 @@ export default function PracticeTrainingPage() {
               {[1, 2, 3, 4, 5].map(n => <option value={String(n)} key={n}>Level {n}</option>)}
             </select>
           </label>
-          <small>{filteredScenarios.length} situations available</small>
+          <label>Show situations<select aria-label="Show situations" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="all">All statuses</option><option value="remaining">Still to finish</option><option value="completed">Completed</option></select></label>
+          <small role="status">{filteredScenarios.length} situations available</small>
         </div>
         <div className="practice-scenarios">
           {filteredScenarios.length === 0 && <p className="practice-empty">No matching cases. Clear the search or choose All departments and All levels.</p>}
@@ -536,12 +546,12 @@ export default function PracticeTrainingPage() {
           <ul>{selected.context.map(fact => <li key={fact}>{fact}</li>)}</ul>
           <p><strong>What you need to do:</strong> {selected.goal}</p>
         </div>
-        <section className="practice-simple-words" data-testid="training-simple-words" aria-label="Helpful words explained">
+        <details className="practice-simple-words" data-testid="training-simple-words" aria-label="Helpful words explained"><summary>Helpful words and examples</summary>
           <h3>Helpful words</h3>
           <p>You may see these words in the app.</p>
           <dl>{plainWordsForScenario(selected).map(item =>
             <div key={item.term}><dt>{item.term}</dt><dd>{item.meaning}</dd></div>)}</dl>
-        </section>
+        </details>
         {workflowKind && <section className="practice-real-workflow" data-testid="real-workflow-invite">
           <strong>Try this in the practice app</strong>
           <p>Use the buttons and forms you will see at work. Open
