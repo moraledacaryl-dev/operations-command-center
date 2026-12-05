@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { OperationsTrainingRestart } from '@/components/OperationsTrainingRestart';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getStoredUser } from '@/lib/session';
@@ -445,6 +446,7 @@ export default function PracticeTrainingPage() {
 
     <section className="practice-next" aria-label="Your next training task"><div><span className="practice-eyebrow">Your next step</span><h2>{suggestedScenario?.title || "Your situations are complete"}</h2><p>{suggestedScenario ? scenarioStarted(suggestedScenario.id) ? "Your unfinished answers stay saved on this computer." : "Read the situation, practise the decision, then review your feedback." : "Review your results with your trainer or repeat a situation below."}</p></div>{suggestedScenario && <button className="practice-primary" type="button" onClick={() => { switchScenario(suggestedScenario.id); closeGuide(); document.getElementById('practice-situation-list')?.scrollIntoView({block:'start',behavior:'smooth'}); }}>{scenarioStarted(suggestedScenario.id) ? "Resume situation" : "Start next situation"}</button>}</section>
     <details className="practice-learning-tools"><summary>Learning tools and trainer review</summary>
+    <OperationsTrainingRestart user={user}/>
     <section className="practice-start-here" data-testid="training-start-here">
       <div><strong>Start here</strong><p>First, learn where to click in the practice app. Then come back to try a work situation. The app will guide you through the steps.</p></div>
       <div className="practice-start-buttons">
