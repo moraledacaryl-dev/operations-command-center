@@ -51,6 +51,13 @@ for (const [id, guide] of Object.entries(COURSE_GUIDES)) test(`important terms a
   const course = page.getByTestId('required-training-course');
   await expect(page.getByTestId('course-lesson-title')).toHaveText(TRAINING_LESSONS.find(item => item.id === id)!.title);
   await expect(course.locator('.ops-lesson-key-term').first()).toBeVisible();
+  const scope = ({
+    orientation: 'repeat without prompts',
+    'staff-handover': 'An Operations handover does not change a POS ticket or Inventory count.',
+    bar: 'A report is not a purchase, a receipt, or a stock adjustment.',
+    'management-review': 'A decision in Operations does not authorize or post a POS payment',
+  } as Record<string, string>)[id];
+  if (scope) await expect(course).toContainText(scope);
   if (id === 'bar') await expect(course.locator('.ops-lesson-key-term').filter({ hasText: /^Café$/ }).first()).toBeVisible();
   await expect(page.getByTestId('course-completed')).toHaveCount(0);
 });
