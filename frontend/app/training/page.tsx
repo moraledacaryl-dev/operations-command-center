@@ -416,7 +416,7 @@ export default function PracticeTrainingPage() {
       <div>
         <p className="practice-eyebrow">HIDDEN OASIS / OPERATIONS TRAINING</p>
         <h1>Practice common work situations</h1>
-        <p><Link href="/training/inventory-practice">Inventory practice: Counter, Receiving, Kitchen prep and Manager</Link></p>
+        <p><Link href="/training/inventory-practice">Inventory lessons</Link> · <Link href="/training/inventory-free-practice">Inventory Free Practice</Link></p>
         <p>Read a work situation. Choose what to do, then write a note for the next shift. You will see what you got right and what to check again.</p>
         <p className="practice-safe"><strong>FOR PRACTICE ONLY.</strong> Use made-up guest and staff details. Nothing here changes the resort&apos;s live records.</p>
         <p data-testid="training-build-version" className="practice-build-version">

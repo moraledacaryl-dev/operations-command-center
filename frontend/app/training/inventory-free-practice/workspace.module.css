@@ -1,0 +1,27 @@
+.workspace {max-width:1150px;margin:0 auto;padding:clamp(16px,3vw,38px);color:#152835;background:#f3f8fa;min-height:100vh}
+.workspace h1,.workspace h2 {line-height:1.15;margin:0 0 .65rem}
+.workspace p {margin:.45rem 0 .85rem;line-height:1.5}
+.links,.actions,.stations {display:flex;flex-wrap:wrap;gap:.65rem;align-items:center}
+.links {margin-bottom:1rem}.links a,.links span {padding:.75rem;min-height:44px}
+.links a {color:#11524b;text-decoration:underline}.links span {font-weight:700}
+.header,.panel,.confirm {background:white;border:1px solid #ccdce2;padding:clamp(16px,2.6vw,27px);border-radius:18px}
+.header {display:flex;justify-content:space-between;align-items:flex-start;gap:1rem}
+.kicker {font-weight:800;color:#125b52;letter-spacing:.09em;font-size:.78rem}
+.stations {margin:1rem 0}
+.workspace button {font:inherit;font-weight:700;padding:.56rem .9rem;min-height:44px;border-radius:9px;border:1px solid #12665a;background:#12665a;color:white;cursor:pointer}
+.workspace button[disabled] {cursor:not-allowed;opacity:.55}
+.workspace .secondary,.stations button[aria-pressed="false"] {background:white;color:#144e47}
+.workspace :is(button,a,input):focus-visible {outline:3px solid #bc5b00;outline-offset:3px}
+.layout {display:grid;grid-template-columns:minmax(0,2fr) minmax(235px,1fr);gap:1rem;align-items:start}
+.fields {display:grid;gap:.85rem;margin:1rem 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.fields label {display:grid;gap:.4rem;align-content:start;font-weight:650}
+.fields input {font:inherit;min-height:44px;min-width:0;width:100%;border:1px solid #77979d;border-radius:9px;padding:.45rem;background:white;color:#152835}
+.confirm {margin-top:.75rem;border-color:#bc5b00}
+.message {color:#125b52;font-weight:700;min-height:1.3em}
+.stock>div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:.4rem;border-bottom:1px solid #d5e0e4;padding:.6rem 0}
+.stock dd {margin:0;font-weight:750}
+.log {padding-left:1.2rem;line-height:1.45}.log li {margin-bottom:.7rem}
+@media (max-width:720px) {.layout {grid-template-columns:1fr}}
+@media (max-width:475px) {.header {display:grid}}
+
+.pack {margin:.65rem 0;border:1px solid #ccdce2;border-radius:10px;padding:.75rem}.pack summary {cursor:pointer;font-weight:700;padding:.6rem 0}

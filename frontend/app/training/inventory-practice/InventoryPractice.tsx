@@ -24,7 +24,7 @@ export default function InventoryPractice(){
  const rows=tracks[role], row=rows[step], key=role+':'+step;
  const reset=()=>{setAnswers({});setErrors([]);setNote('');setPassed(false)};
  return <main style={{maxWidth:760,margin:'auto',padding:'1rem'}}>
- <Link href="/training">Back to Operations training</Link><h1>Inventory practice</h1>
+ <nav aria-label="Inventory training" style={{display:"flex",flexWrap:"wrap",gap:"1rem",alignItems:"center",minHeight:44}}><Link href="/training">Back to Operations training</Link><span aria-current="page">Lessons</span><Link href="/training/inventory-free-practice">Free Practice</Link></nav><h1>Inventory practice</h1>
  <p><strong>Training only.</strong> Interactive rehearsal with sample data. This is not live Inventory and does not write records.</p>
  <label>Choose your assigned role <select value={role} onChange={e=>{setRole(e.target.value);setStep(0);reset()}}>{Object.entries(roles).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
  <p>Exercise {step+1} of {rows.length} · {rows.filter((_,i)=>completed.includes(role+':'+i)).length} passed</p>
