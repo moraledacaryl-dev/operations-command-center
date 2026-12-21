@@ -28,7 +28,7 @@ const q = (prompt: string, choices: [string,string,string], correct: 0|1|2, expl
 export const COURSE_GUIDES: Record<string, CourseGuide> = {
   orientation: {
     keyTerms: ["My Work", "tasks assigned to you", "Notifications", "Hidden Oasis logo", "not confirmation", "Clicking Next cannot replace these actions"],
-    explanation: 'This is the real Operations layout with pretend guest and employee information. My Work shows tasks assigned to you. Notifications tells you when something needs your attention. The Hidden Oasis logo returns you to the main page.',
+    explanation: 'This is the real Operations layout with pretend guest and employee information. My Work shows tasks assigned to you. Notifications tells you when something needs your attention. The Hidden Oasis logo returns you to the main page. Before taking your turn, watch the trainer demonstrate with the assigned practice account. Then do the guided steps yourself, repeat without prompts, and show your saved result. Stop if you are on a live screen or see a real guest, order or stock record.',
     example: 'You arrive for your shift. You need to see your assigned tasks, check any important new messages, then return to Today.',
     repeatVariant: { example:'The next shift starts and you need to find one assigned task, read a new alert, and return home without changing anything.', questions:[
       q('Which control normally takes you back to Today?', ['The My Work link','The Hidden Oasis logo','The department menu'],1,'The Hidden Oasis logo returns to Today.'),
@@ -45,7 +45,7 @@ export const COURSE_GUIDES: Record<string, CourseGuide> = {
   'staff-handover': {
     keyTerms: ["handover", "still unfinished", "who is handling them", "what to do next", "not confirmed", "not the same as fixing the problem"],
     explanation: 'A handover is a note from the employee finishing a shift to the employee starting the next one. It explains problems that are still unfinished, who is handling them and what to do next.',
-    example: 'A guest reported a broken toilet. Reception has called Maintenance but the repair is not confirmed. The next receptionist needs to know what to check and when to update the guest.',
+    example: 'A guest reported a broken toilet. Reception has called Maintenance but the repair is not confirmed. The next receptionist needs to know what to check and when to update the guest. For Kitchen or Bar, use the same structure: name the item or station, what is still unverified, who owns the next check, and when they should report back. An Operations handover does not change a POS ticket or Inventory count.',
     remember: 'Reading a note is not the same as fixing the problem. Do not mark it finished until work really is confirmed.',
     incorrectExample: 'A receptionist sees a note saying the toilet repair is waiting, then tells the guest that it is fixed.',
     whyIncorrect: 'The note only records an unfinished problem. Staff need to ask the responsible team what actually happened.',
@@ -207,7 +207,7 @@ export const COURSE_GUIDES: Record<string, CourseGuide> = {
   bar: {
     keyTerms: ["Bar", "Kitchen", "Café", "report", "low mocktail syrup", "does not change POS stock", "dangerous"],
     handsOn: 'bar-report',
-    explanation: 'Bar handles cocktails, alcoholic drinks and mocktails. Kitchen prepares food. Café handles café drinks and café service. Open Bar to read reports, check handovers, and report a problem. Bar staff can report a problem; a lead can assign a task from the report and update its status. The report does not change POS stock or orders.',
+    explanation: 'Bar handles cocktails, alcoholic drinks and mocktails. Kitchen prepares food. Café handles café drinks and café service. Open Bar to read reports, check handovers, and report a problem. Bar staff can report a problem; a lead can assign a task from the report and update its status. The report does not change POS stock or orders. When handling low syrup, confirm the quantity separately using the assigned Inventory counting workflow. In Operations, record the checked amount only if known, who will verify any shortage, and when they need to report back. A report is not a purchase, a receipt, or a stock adjustment.',
     example: 'The mocktail blender stops working. Choose Report a problem, select Equipment, and tell the next shift not to use it until checked. In the saved practice that follows, you will report low mocktail syrup instead.',
     repeatVariant: { example: 'A fictional bottle of syrup is nearly empty at shift change. Record the low stock in Bar so the next bartender can check it.', questions: [
       q('Which department should get a mocktail stock report?', ['Bar','Kitchen','Housekeeping'], 0, 'Mocktails are handled by Bar.'),
@@ -236,7 +236,7 @@ export const COURSE_GUIDES: Record<string, CourseGuide> = {
   'management-review': {
     keyTerms: ["evidence", "missing information", "Approve", "Reject", "reason", "approval"],
     handsOn: 'decision-review',
-    explanation: 'A manager reviews the underlying evidence before approving, rejecting or asking for changes. A request that lacks proof should not be approved just to clear the queue.',
+    explanation: 'A manager reviews the underlying evidence before approving, rejecting or asking for changes. A request that lacks proof should not be approved just to clear the queue. Confirm the responsible department and the linked evidence first. Return incomplete requests for changes with a specific reason. A decision in Operations does not authorize or post a POS payment, an Inventory stock movement, or an Accounting purchase order.',
     example: 'A purchase request has no reliable price quotation. Ask the requester for the missing information and leave the decision pending until you can review it.',
     remember: 'Only the person allowed to approve a request can make that decision. The app has Approve and Reject buttons; rejecting requires a reason.',
     branches: [{ question: 'A request is missing the price. What should you do before deciding?',
