@@ -430,3 +430,74 @@ class ProjectPurchaseItem(Base, TimestampMixin):
     proposed_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     version = Column(Integer, nullable=False, default=1)
+
+
+class DeliveryReceiverGrant(Base):
+    """Explicit current entitlement for a named Operations user, not an Inventory account."""
+    __tablename__ = "delivery_receiver_grants"
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+    enabled = Column(Boolean, nullable=False, default=False)
+    revision = Column(Integer, nullable=False, default=1)
+    updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    updated_at = Column(DateTime, nullable=False, default=utc_now)
+
+
+class DeliveryReceiverGrantAudit(Base):
+    __tablename__ = "delivery_receiver_grant_audit"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    enabled = Column(Boolean, nullable=False)
+    revision = Column(Integer, nullable=False)
+    updated_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    updated_at = Column(DateTime, nullable=False, default=utc_now)
+    __table_args__ = (UniqueConstraint("user_id", "revision", name="uq_delivery_receiver_audit_revision"),)
+
+class StaffSupplyPurchase(Base):
+    __tablename__='staff_supply_purchases'
+    id=Column(Integer,primary_key=True)
+    submitted_by_id=Column(Integer,ForeignKey('users.id'),nullable=False)
+    item_description=Column(Text,nullable=False)
+    actual_amount=Column(String(32),nullable=False) # fixed Decimal text, no float rounding
+    paid=Column(Boolean,nullable=False)
+    receipt_reference=Column(Text,nullable=False)
+    supplier_name=Column(String(180),nullable=True)
+    payment_reference=Column(String(180),nullable=True)
+    client_reference=Column(String(80),nullable=False)
+    status=Column(String(20),nullable=False,default='pending_review')
+    reviewer_id=Column(Integer,ForeignKey('users.id'),nullable=True)
+    review_note=Column(Text,nullable=True)
+    reviewed_at=Column(DateTime,nullable=True)
+    created_at=Column(DateTime,nullable=False,default=utc_now)
+    __table_args__=(UniqueConstraint('submitted_by_id','client_reference',name='uq_staff_supply_purchase_client_ref'),)
+
+
+class RoomUsageDraft(Base, TimestampMixin):
+    """Immutable actual consumables after lead approval starts."""
+    __tablename__ = "room_usage_drafts"
+    configuration_revision = Column(Integer, nullable=True)
+    turnover_id = Column(Integer, ForeignKey("room_turnovers.id"), primary_key=True)
+    submitted_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    submitted_by_name = Column(String(180), nullable=False)
+    lines_json = Column(Text, nullable=False)
+    status = Column(String(20), nullable=False, default="Draft")
+    approved_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_by_name = Column(String(180), nullable=True)
+    approved_by_role = Column(String(40), nullable=True)
+    inventory_record_id = Column(String(36), nullable=True)
+
+class RoomUsageRevision(Base, TimestampMixin):
+    """Actual additional consumables or returned unused material, linked to initial issue."""
+    __tablename__ = "room_usage_revisions"
+    turnover_id = Column(Integer, ForeignKey("room_turnovers.id"), primary_key=True)
+    revision = Column(Integer, primary_key=True)
+    mode = Column(String(20), nullable=False)
+    reason = Column(String(300), nullable=False)
+    configuration_revision = Column(Integer, nullable=False)
+    submitted_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    submitted_by_name = Column(String(180), nullable=False)
+    lines_json = Column(Text, nullable=False)
+    status = Column(String(20), nullable=False, default="Draft")
+    approved_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_by_name = Column(String(180), nullable=True)
+    approved_by_role = Column(String(40), nullable=True)
+    inventory_record_id = Column(String(36), nullable=True)

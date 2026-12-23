@@ -1,0 +1,152 @@
+"""Optional room consumables draft: explicit different lead review, independent of cleaning."""
+import json
+import os
+from typing import Annotated, Literal
+from decimal import Decimal
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from .. import models
+from ..database import get_db
+from .api import require_user
+from .housekeeping import _house, _inspector, _row, _require
+
+router=APIRouter(prefix="/api/housekeeping",tags=["room-usage"])
+
+class Line(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    item_id:str
+    lot_id:str|None=None
+    quantity:Annotated[Decimal, Field(gt=0,max_digits=18,decimal_places=4,allow_inf_nan=False)]
+class Actual(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    lines:Annotated[list[Line],Field(min_length=1,max_length=40)]
+class Supplement(Actual):
+    mode:Literal["additional","return"]
+    expected_previous_revision:Annotated[int,Field(ge=1)]
+    reason:Annotated[str,StringConstraints(strip_whitespace=True,min_length=5,max_length=300)]
+
+def active(user,db):
+    _require(user.is_active and not user.must_change_password and _house(db,user))
+
+def upstream(path,payload=None):
+    base=os.getenv("ROOM_USAGE_INVENTORY_URL","").rstrip("/")
+    secret=os.getenv("ROOM_USAGE_COMMAND_KEY","")
+    if not base or len(secret)<32:
+        raise HTTPException(503,"Room supplies are not configured")
+    try:
+        with httpx.Client(timeout=10,trust_env=False) as client:
+            response=client.post(base+"/api/v1/integrations/room-usage/"+path,
+                                 headers={"X-Integration-API-Key":secret},json=payload)
+        if response.status_code==409:
+            detail=response.json().get("detail","")
+            if detail.startswith("Lot-tracked supplies require the verified lot"):
+                raise HTTPException(409,"Lot-tracked supplies require the verified lot. Ask your manager to reconcile. No stock was deducted.")
+            raise HTTPException(409,"Supplies require manager reconciliation; do not submit again.")
+        response.raise_for_status()
+        return response.json()
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(503,"Room supplies are unavailable. Retry the same record; never enter it twice.")
+
+def view(draft):
+    if not draft:
+        return {"status":"Not recorded","lines":[]}
+    return {"status":draft.status,"lines":json.loads(draft.lines_json),"revision":getattr(draft,"revision",1),"mode":getattr(draft,"mode","initial"),"reason":getattr(draft,"reason",""),"submitted_by_id":draft.submitted_by_id,
+            "submitted_by_name":draft.submitted_by_name,"approved_by_name":draft.approved_by_name}
+
+@router.get("/turnovers/{turnover_id}/supplies")
+def status(turnover_id:int,user=Depends(require_user),db:Session=Depends(get_db)):
+    active(user,db);turnover=_row(db,turnover_id)
+    d=db.get(models.RoomUsageDraft,turnover.id)
+    data=upstream("catalog")
+    revisions=db.query(models.RoomUsageRevision).filter_by(turnover_id=turnover.id).order_by(models.RoomUsageRevision.revision).all()
+    last=revisions[-1] if revisions else None
+    return {**view(d),"catalog":data,"revisions":[view(r) for r in revisions],"can_supplement":bool(d and d.status=="Posted" and (not last or last.status=="Posted") and turnover.started_by_id==user.id),"supplement_can_approve":bool(last and last.status in ("Draft","Posting") and last.submitted_by_id!=user.id and _inspector(db,user) and (last.mode!="return" or user.role=="owner")),"can_record":turnover.started_by_id==user.id and turnover.status in ("Cleaning","For inspection","Cleared","Needs rework") and (not d or d.status=="Draft"),
+            "can_approve":bool(d and d.submitted_by_id!=user.id and _inspector(db,user) and d.status in ("Draft","Posting"))}
+
+@router.put("/turnovers/{turnover_id}/supplies")
+def draft(turnover_id:int,p:Actual,user=Depends(require_user),db:Session=Depends(get_db)):
+    active(user,db)
+    t=db.query(models.RoomTurnover).filter_by(id=turnover_id).with_for_update().first()
+    _require(bool(t and t.started_by_id==user.id and t.status in ("Cleaning","For inspection","Cleared","Needs rework")))
+    catalog=upstream("catalog")
+    ids={i["id"] for i in catalog["items"]}
+    if len({i.item_id for i in p.lines})!=len(p.lines) or any(i.item_id not in ids for i in p.lines):
+        raise HTTPException(422,"Choose unique approved consumables")
+    d=db.get(models.RoomUsageDraft,t.id)
+    if d and (d.status!="Draft" or d.submitted_by_id!=user.id):
+        raise HTTPException(409,"Usage is already under review or posted; ask your lead to reconcile")
+    if not d:
+        d=models.RoomUsageDraft(turnover_id=t.id,submitted_by_id=user.id,submitted_by_name=user.name,status="Draft")
+        db.add(d)
+    d.configuration_revision=catalog["configuration_revision"]
+    d.lines_json=json.dumps([i.model_dump(mode="json") for i in p.lines],separators=(",",":"))
+    try:db.commit()
+    except IntegrityError:db.rollback();raise HTTPException(409,"Room supply record changed; refresh.")
+    return view(d)
+
+@router.post("/turnovers/{turnover_id}/supplies/approve")
+def approve(turnover_id:int,user=Depends(require_user),db:Session=Depends(get_db)):
+    active(user,db);_require(_inspector(db,user))
+    t=db.query(models.RoomTurnover).filter_by(id=turnover_id).with_for_update().first()
+    d=db.get(models.RoomUsageDraft,turnover_id)
+    if not t or not d:raise HTTPException(404,"Room supply record not found")
+    _require(d.submitted_by_id!=user.id)
+    if d.status=="Posted":return view(d)
+    # Freeze quantity, named submitter and approving lead before contacting Inventory.
+    # A lost response is retried with the exact immutable original approval.
+    if d.status=="Draft":
+        if d.configuration_revision!=upstream("catalog")["configuration_revision"]:
+            raise HTTPException(409,"Owner updated supplies. Cleaner must review and save again before approval.")
+        d.status="Posting";d.approved_by_id=user.id;d.approved_by_name=user.name;d.approved_by_role=user.role
+        db.commit()
+    if d.status!="Posting":raise HTTPException(409,"Supplies require reconciliation")
+    payload={"turnover_id":t.id,"room_id":t.room_area_id,"service_date":t.service_date,"cycle":t.cycle,
+             "operations_user_id":d.submitted_by_id,"operations_user_name":d.submitted_by_name,
+             "approved_by_id":d.approved_by_id,"approved_by_name":d.approved_by_name,"approved_by_role":d.approved_by_role,
+             "configuration_revision":d.configuration_revision,
+             "lines":json.loads(d.lines_json)}
+    result=upstream("issue",payload)
+    if result.get("status")!="recorded" or not isinstance(result.get("record_id"),str):
+        raise HTTPException(503,"Inventory receipt unavailable; retry the same approval")
+    d.status="Posted";d.inventory_record_id=result["record_id"];db.commit()
+    return view(d)
+
+@router.post("/turnovers/{turnover_id}/supplies/supplement")
+def supplement(turnover_id:int,p:Supplement,user=Depends(require_user),db:Session=Depends(get_db)):
+    active(user,db)
+    t=db.query(models.RoomTurnover).filter_by(id=turnover_id).with_for_update().first()
+    original=db.get(models.RoomUsageDraft,turnover_id)
+    _require(bool(t and original and original.status=="Posted" and t.started_by_id==user.id))
+    previous=db.query(models.RoomUsageRevision).filter_by(turnover_id=turnover_id).order_by(models.RoomUsageRevision.revision.desc()).first()
+    candidate_json=json.dumps([i.model_dump(mode="json") for i in sorted(p.lines,key=lambda l:l.item_id)])
+    replay=db.get(models.RoomUsageRevision,(turnover_id,p.expected_previous_revision+1))
+    if replay:
+        if replay.submitted_by_id==user.id and replay.mode==p.mode and replay.reason==p.reason and replay.lines_json==candidate_json:return view(replay)
+        raise HTTPException(409,"Supplement revision already used; refresh")
+    if p.expected_previous_revision!=(previous.revision if previous else 1) or (previous and previous.status!="Posted"):raise HTTPException(409,"Previous supplement awaits review or changed; refresh")
+    catalog=upstream("catalog");ids={i["id"] for i in catalog["items"]}
+    if len({i.item_id for i in p.lines})!=len(p.lines) or any(i.item_id not in ids for i in p.lines):raise HTTPException(422,"Choose unique approved consumables")
+    r=models.RoomUsageRevision(turnover_id=t.id,revision=(previous.revision+1 if previous else 2),mode=p.mode,reason=p.reason,configuration_revision=catalog["configuration_revision"],submitted_by_id=user.id,submitted_by_name=user.name,lines_json=candidate_json,status="Draft")
+    db.add(r)
+    try:db.commit()
+    except IntegrityError:db.rollback();raise HTTPException(409,"Supplement changed; refresh")
+    return view(r)
+
+@router.post("/turnovers/{turnover_id}/supplies/supplement/{revision}/approve")
+def approve_supplement(turnover_id:int,revision:int,user=Depends(require_user),db:Session=Depends(get_db)):
+    active(user,db);_require(_inspector(db,user))
+    t=db.query(models.RoomTurnover).filter_by(id=turnover_id).with_for_update().first()
+    original=db.get(models.RoomUsageDraft,turnover_id);r=db.get(models.RoomUsageRevision,(turnover_id,revision))
+    if not t or not original or not r:raise HTTPException(404,"Supplement not found")
+    _require(r.submitted_by_id!=user.id and (r.mode!="return" or user.role=="owner"))
+    if r.status=="Posted":return view(r)
+    if r.status=="Draft":
+        if r.configuration_revision!=upstream("catalog")["configuration_revision"]:raise HTTPException(409,"Calibration changed; owner must reconcile supplement before posting")
+        r.status="Posting";r.approved_by_id=user.id;r.approved_by_name=user.name;r.approved_by_role=user.role;db.commit()
+    payload={"turnover_id":t.id,"room_id":t.room_area_id,"service_date":t.service_date,"cycle":t.cycle,"operations_user_id":r.submitted_by_id,"operations_user_name":r.submitted_by_name,"approved_by_id":r.approved_by_id,"approved_by_name":r.approved_by_name,"approved_by_role":r.approved_by_role,"configuration_revision":r.configuration_revision,"usage_revision":r.revision,"original_record_id":original.inventory_record_id,"mode":r.mode,"reason":r.reason,"lines":json.loads(r.lines_json)}
+    result=upstream("issue",payload)
+    if result.get("status")!="recorded" or not isinstance(result.get("record_id"),str):raise HTTPException(503,"Inventory receipt unavailable; retry same approval")
+    r.status="Posted";r.inventory_record_id=result["record_id"];db.commit();return view(r)

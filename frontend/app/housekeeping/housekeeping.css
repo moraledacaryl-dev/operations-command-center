@@ -40,3 +40,17 @@
 .hk-correction label { display: grid; gap: 5px; font-weight: 700; }
 .hk-correction textarea { min-height: 78px; font-size: 16px; }
 .hk-practice-check { display: grid; gap: 8px; border-top: 1px solid #b7cdbf; padding-top: 12px; margin-top: 8px; }
+
+.hk-supplies { display: grid; gap: .55rem; padding-block: .5rem; }
+.hk-supplies p { margin: 0; }
+.hk-supply-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4rem, 7rem); align-items: center; gap: .6rem; }
+.hk-supply-line input { min-width: 0; width: 100%; }
+
+/* Room usage shares the tablet form rhythm without expanding historical rows. */
+.hk-supplies > button, .hk-usage-pending > button { justify-self: start; width: fit-content; min-height: 44px; }
+.hk-room-card .hk-supplies select.hk-lot-select { grid-column: 1/-1; width: 100%; height: 48px; min-height: 48px; font-size: 16px; }
+.hk-usage-summary, .hk-usage-pending, .hk-usage-history-body { display: grid; gap: .5rem; border-radius: 9px; padding: .75rem; background: #f1f5f2; color: #304f3b; }
+.hk-usage-summary span { font-size: 14px; }
+.hk-usage-history { border-top: 1px solid #dbe5dc; }
+.hk-usage-history summary { min-height: 44px; cursor: pointer; line-height: 1.5; padding: .7rem .1rem; font-weight: 600; color: #315e46; }
+.hk-history-entry { display: grid; gap: .4rem; border-top: 1px solid #cad8cd; padding-top: .5rem; }

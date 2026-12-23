@@ -293,3 +293,47 @@ def test_inactive_rooms_are_hidden_from_active_lists_but_retained(state):
     assert db.get(models.RoomArea, inactive.id).name == 'Former room'
     board = list_turnovers(service_date='2026-11-04', user=people['cleaner'], db=db)
     assert {r['room_name'] for r in board['rooms']} == names
+
+def test_room_supplies_draft_requires_lead_and_preserves_room_status(state, monkeypatch):
+    from app.routers import room_usage as u
+    db,p,room=state
+    calls=[]
+    def remote(path,payload=None):
+        if path=="catalog":return {"configuration_revision":1,"location":"Housekeeping","items":[{"id":"soap","name":"Soap","unit":"PC"}]}
+        calls.append(payload)
+        if len(calls)==1:raise HTTPException(503,"Lost confirmation")
+        return {"status":"recorded","record_id":"synthetic-id"}
+    monkeypatch.setattr(u,"upstream",remote)
+    turn_id=plan_turnover(PlanRequest(room_area_id=room.id,service_date="2026-11-05"),user=p["front"],db=db)["id"]
+    confirm_vacated(turn_id,user=p["front"],db=db)
+    start(turn_id,user=p["cleaner"],db=db)
+    actual=u.Actual(lines=[u.Line(item_id="soap",quantity=3)])
+    for peer in ["outsider","front","second_cleaner"]:
+        with pytest.raises(HTTPException):
+            u.draft(turn_id,actual,user=p[peer],db=db)
+    assert u.draft(turn_id,actual,user=p["cleaner"],db=db)["status"]=="Draft"
+    assert not calls
+    with pytest.raises(HTTPException):u.approve(turn_id,user=p["cleaner"],db=db)
+    with pytest.raises(HTTPException):u.approve(turn_id,user=p["lead"],db=db)
+    assert db.get(models.RoomUsageDraft,turn_id).status=="Posting"
+    with pytest.raises(HTTPException):u.draft(turn_id,actual,user=p["cleaner"],db=db)
+    assert u.approve(turn_id,user=p["lead"],db=db)["status"]=="Posted"
+    assert calls[0]==calls[1]
+    assert u.approve(turn_id,user=p["lead"],db=db)["status"]=="Posted"
+    assert len(calls)==2
+    assert db.get(models.RoomTurnover,turn_id).status=="Cleaning"
+    assert calls[0]["operations_user_id"]==p["cleaner"].id and calls[0]["approved_by_id"]==p["lead"].id
+
+    extra=u.Supplement(lines=[u.Line(item_id="soap",quantity=2)],mode="additional",reason="Extra clean",expected_previous_revision=1)
+    assert u.supplement(turn_id,extra,user=p["cleaner"],db=db)["revision"]==2
+    assert u.supplement(turn_id,extra,user=p["cleaner"],db=db)["revision"]==2
+    assert u.approve_supplement(turn_id,2,user=p["lead"],db=db)["status"]=="Posted"
+    assert u.supplement(turn_id,extra,user=p["cleaner"],db=db)["status"]=="Posted"
+    assert len(calls)==3
+    assert calls[-1]["original_record_id"]=="synthetic-id" and calls[-1]["mode"]=="additional"
+    ret=u.Supplement(lines=[u.Line(item_id="soap",quantity=1)],mode="return",reason="Unused returned",expected_previous_revision=2)
+    assert u.supplement(turn_id,ret,user=p["cleaner"],db=db)["revision"]==3
+    with pytest.raises(HTTPException):u.approve_supplement(turn_id,3,user=p["lead"],db=db)
+    owner=models.User(name="Owner",role="owner",is_active=True);db.add(owner);db.commit()
+    assert u.approve_supplement(turn_id,3,user=owner,db=db)["status"]=="Posted"
+    assert calls[-1]["mode"]=="return"

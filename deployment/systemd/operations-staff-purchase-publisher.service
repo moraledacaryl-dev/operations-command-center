@@ -1,0 +1,31 @@
+[Unit]
+Description=Publish reviewed Operations staff-purchase reference evidence to Accounting
+After=network-online.target postgresql.service operations-backend.service accounting-backend.service
+ConditionPathExists=/etc/hiddenoasis/operations-staff-purchase-publisher.enabled
+
+[Service]
+Type=oneshot
+User=operations
+Group=operations
+WorkingDirectory=/opt/operations-command-center/current/backend
+EnvironmentFile=/etc/hiddenoasis/operations.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+ExecCondition=/opt/operations-command-center/current/backend/.venv/bin/python -m scripts.run_staff_purchase_publisher --check-only
+ExecStart=/opt/operations-command-center/current/backend/.venv/bin/python -m scripts.run_staff_purchase_publisher
+TimeoutStartSec=150
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
