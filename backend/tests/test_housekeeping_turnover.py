@@ -299,7 +299,7 @@ def test_room_supplies_draft_requires_lead_and_preserves_room_status(state, monk
     db,p,room=state
     calls=[]
     def remote(path,payload=None):
-        if path=="catalog":return {"location":"Housekeeping","items":[{"id":"soap","name":"Soap","unit":"PC"}]}
+        if path=="catalog":return {"configuration_revision":1,"location":"Housekeeping","items":[{"id":"soap","name":"Soap","unit":"PC"}]}
         calls.append(payload)
         if len(calls)==1:raise HTTPException(503,"Lost confirmation")
         return {"status":"recorded","record_id":"synthetic-id"}
@@ -323,3 +323,17 @@ def test_room_supplies_draft_requires_lead_and_preserves_room_status(state, monk
     assert len(calls)==2
     assert db.get(models.RoomTurnover,turn_id).status=="Cleaning"
     assert calls[0]["operations_user_id"]==p["cleaner"].id and calls[0]["approved_by_id"]==p["lead"].id
+
+    extra=u.Supplement(lines=[u.Line(item_id="soap",quantity=2)],mode="additional",reason="Extra clean",expected_previous_revision=1)
+    assert u.supplement(turn_id,extra,user=p["cleaner"],db=db)["revision"]==2
+    assert u.supplement(turn_id,extra,user=p["cleaner"],db=db)["revision"]==2
+    assert u.approve_supplement(turn_id,2,user=p["lead"],db=db)["status"]=="Posted"
+    assert u.supplement(turn_id,extra,user=p["cleaner"],db=db)["status"]=="Posted"
+    assert len(calls)==3
+    assert calls[-1]["original_record_id"]=="synthetic-id" and calls[-1]["mode"]=="additional"
+    ret=u.Supplement(lines=[u.Line(item_id="soap",quantity=1)],mode="return",reason="Unused returned",expected_previous_revision=2)
+    assert u.supplement(turn_id,ret,user=p["cleaner"],db=db)["revision"]==3
+    with pytest.raises(HTTPException):u.approve_supplement(turn_id,3,user=p["lead"],db=db)
+    owner=models.User(name="Owner",role="owner",is_active=True);db.add(owner);db.commit()
+    assert u.approve_supplement(turn_id,3,user=owner,db=db)["status"]=="Posted"
+    assert calls[-1]["mode"]=="return"

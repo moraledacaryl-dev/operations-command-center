@@ -474,6 +474,7 @@ class StaffSupplyPurchase(Base):
 class RoomUsageDraft(Base, TimestampMixin):
     """Immutable actual consumables after lead approval starts."""
     __tablename__ = "room_usage_drafts"
+    configuration_revision = Column(Integer, nullable=True)
     turnover_id = Column(Integer, ForeignKey("room_turnovers.id"), primary_key=True)
     submitted_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     submitted_by_name = Column(String(180), nullable=False)
@@ -481,4 +482,22 @@ class RoomUsageDraft(Base, TimestampMixin):
     status = Column(String(20), nullable=False, default="Draft")
     approved_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     approved_by_name = Column(String(180), nullable=True)
+    approved_by_role = Column(String(40), nullable=True)
+    inventory_record_id = Column(String(36), nullable=True)
+
+class RoomUsageRevision(Base, TimestampMixin):
+    """Actual additional consumables or returned unused material, linked to initial issue."""
+    __tablename__ = "room_usage_revisions"
+    turnover_id = Column(Integer, ForeignKey("room_turnovers.id"), primary_key=True)
+    revision = Column(Integer, primary_key=True)
+    mode = Column(String(20), nullable=False)
+    reason = Column(String(300), nullable=False)
+    configuration_revision = Column(Integer, nullable=False)
+    submitted_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    submitted_by_name = Column(String(180), nullable=False)
+    lines_json = Column(Text, nullable=False)
+    status = Column(String(20), nullable=False, default="Draft")
+    approved_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_by_name = Column(String(180), nullable=True)
+    approved_by_role = Column(String(40), nullable=True)
     inventory_record_id = Column(String(36), nullable=True)

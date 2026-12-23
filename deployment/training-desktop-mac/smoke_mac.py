@@ -440,7 +440,7 @@ def main() -> None:
                         before_upgrade = conn.execute("SELECT email, password_hash FROM users ORDER BY email").fetchall()
                         installed_head=conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
                         assert installed_head != '0016_staff_guide' and installed_head != '0017_password_change_required'
-                        for new_table in ('room_usage_drafts','staff_supply_purchases','delivery_receiver_grant_audit','delivery_receiver_grants'):
+                        for new_table in ('room_usage_revisions','room_usage_drafts','staff_supply_purchases','delivery_receiver_grant_audit','delivery_receiver_grants'):
                             assert conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?",(new_table,)).fetchone(), new_table
                             conn.execute(f'DROP TABLE {new_table}')
                         conn.execute("ALTER TABLE users DROP COLUMN must_change_password")
@@ -448,7 +448,7 @@ def main() -> None:
                         conn.commit()
                     else:
                         assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == installed_head
-                        for new_table in ('room_usage_drafts','staff_supply_purchases','delivery_receiver_grant_audit','delivery_receiver_grants'):
+                        for new_table in ('room_usage_revisions','room_usage_drafts','staff_supply_purchases','delivery_receiver_grant_audit','delivery_receiver_grants'):
                             assert conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?",(new_table,)).fetchone(), new_table
                         assert conn.execute("SELECT email, password_hash FROM users ORDER BY email").fetchall() == before_upgrade
             roster = json.loads((state / "private" / "accounts" / "PRIVATE_training_accounts.json").read_text())
