@@ -4,9 +4,12 @@ import { createHash } from 'node:crypto';
 import { join, isAbsolute } from 'node:path';
 
 type Entry = { approved: boolean; file: string; sha256: string };
-export const lessonCounts: Record<string, number> = { counter: 3, receiver: 2, cook: 2, manager: 2, reception: 2, staff: 1, housekeeping: 2, lead: 1, owner: 3 };
+export const lessonCounts: Record<string, number> = { counter: 5, receiver: 2, cook: 3, manager: 6, procurement: 1, reception: 2, staff: 1, housekeeping: 2, lead: 1, owner: 4 };
 export async function approvedMedia() {
-  const root = process.env.INVENTORY_TRAINING_MEDIA_ROOT;
+  // Native training launchers already supply their private local state root.
+  // An explicit media override still wins; never search other user directories.
+  const state = process.env.TRAINING_STATE_DIR;
+  const root = process.env.INVENTORY_TRAINING_MEDIA_ROOT ?? (state && isAbsolute(state) ? join(state, "approved-media") : undefined);
   const result: Record<string, { revision: string; file: string }> = {};
   if (process.env.NEXT_PUBLIC_TRAINING_MODE !== 'true' || !root || !isAbsolute(root)) return result;
   try {

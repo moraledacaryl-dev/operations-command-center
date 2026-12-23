@@ -57,6 +57,35 @@ const byLesson: Record<string,Question[]> = {
  'owner:2':[
  ['Who establishes expected items and assigned receiver?','Owner before the parcel arrives.','Reception creates an owner order from guesses.','Any unassigned staff.'],
  ['What does receiver need for prepaid deliveries?','Assigned item and quantity; private financial evidence stays owner-controlled.','Full purchase price, bank account and invoice.','No assigned item or quantity.']]
+,
+ 'counter:3':[
+ ['Can you assume every gram of liquid is one milliliter?','No, use actual measured volume or verified density for the exact product.','Yes, all liquids have the same density.','Yes, if the pack was bought recently.'],
+ ['What does weighing an opened pack with density produce?','An estimated volume after accounting for tare; prefer measured volume.','An exact volume without package weight.','A full pack count regardless of remaining liquid.']],
+ 'counter:4':[
+ ['When may you submit the count?','Only after all assigned quantities are physically checked and saved.','As soon as some lines are saved.','After copying expected stock.'],
+ ['May a counter approve their own count or see its expected value?','No, independent approval reviews differences; blind expected quantities remain hidden.','Yes, if the count looks correct.','Yes, when the room is busy.']],
+ 'manager:2':[
+ ['What should a manager compare in prep review?','Actual usable yield, measured ingredients, location and lot evidence with the estimate.','Estimated recipe alone.','Only the name of the person who cooked.'],
+ ['Does opening a production draft after review deduct stock?','No, actual stock posting is a separate validated action.','Yes, directly.','Only when a draft has a batch name.']],
+ 'manager:3':[
+ ['How should damaged stock be recorded?','Use the authorized waste/adjustment process against the affected item, location and lot.','Receive it again as a new delivery.','Delete its original receipt.'],
+ ['What happens after an approved write-off is posted?','Inventory decreases by the verified affected quantity once.','The quantity remains unchanged.','The same quantity should be written off again.']],
+ 'manager:4':[
+ ['Who should review a submitted count?','An authorized independent approver, not the counter who created it.','The same counter automatically.','Any staff member who sees it.'],
+ ['What does verified count approval and posting create?','An immutable stock adjustment for the verified difference, once.','A new count with expected values changed.','A second copy of the complete stock count.']],
+ 'procurement:0':[
+ ['Is a replenishment suggestion permission to purchase?','No, check the actual need and submit a requisition for approval.','Yes, order immediately.','Yes, pay from petty cash first.'],
+ ['Who should approve a purchase request?','A different authorized approver; sourcing and PO/payment are separate.','The staff member who created it.','Any receiver when goods arrive.']],
+ 'cook:2':[
+ ['Which tutorials can staff view?','Active lessons assigned to their own named account.','Everyone’s lessons and progress.','Any unapproved owner preview.'],
+ ['Does skipping forward count as observed viewing?','No; required watched portion is tracked and understanding requires a separate check.','Yes, reaching the last second is enough.','Yes, if the lesson is open in the background.']],
+ 'owner:3':[
+ ['When should a tutorial be published?','Only after owner review; assign it to appropriate named staff.','Before verifying its content.','To shared logins and all staff by default.'],
+ ['What does 0% observed playback mean?','No observed playback yet; even completion is not proof of understanding.','Staff passed the lesson.','Staff watched but the trainer does not need to check.']]
+,
+ 'manager:5':[
+ ['An item was actually used from stock. Which movement is appropriate?','An authorized issue against the exact source, item and actual positive quantity.','A receipt to replace the used item.','A count adjustment that hides usage.'],
+ ['What should you do after confirming a movement?','Verify the actual resulting balance and transaction history; do not repeat it.','Record another movement to be certain.','Use stock already reserved for another task.']]
 
 };
 export function trainingQuestions(key: string, revision: string) {
