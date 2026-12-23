@@ -64,3 +64,23 @@ def test_guarded_deploy_locks_and_checks_capacity_before_fetch_or_mutation():
     capacity = source.index('operations_deploy_disk_preflight "$DEPLOY_MIN_FREE_MB"')
     assert lock < capacity < source.index('git -C "$REPO_ROOT" fetch')
     assert capacity < source.index('mkdir -p "$RELEASES_DIR"')
+
+
+def test_release_material_uses_public_read_only_code_umask_after_private_backup(tmp_path):
+    release = tmp_path / "release"
+    backup = tmp_path / "backup"
+    result = shell('umask 077; mkdir "$3"; printf safe > "$3/backup"; operations_release_material_umask; mkdir "$2"; printf code > "$2/code"; chmod -R a-w "$2"', release, backup)
+    assert result.returncode == 0
+    assert release.stat().st_mode & 0o777 == 0o555
+    assert (release / "code").stat().st_mode & 0o777 == 0o444
+    assert (backup / "backup").stat().st_mode & 0o777 == 0o600
+
+
+def test_deploy_probes_actual_immutable_service_runtime_before_activation():
+    source = (REPO / "scripts/deploy_production.sh").read_text()
+    assert source.index('operations_release_material_umask') < source.index('mkdir -p "$RELEASES_DIR"')
+    assert source.index('operations_private_backup_dir "$BACKUP_DIR"') < source.index('operations_release_material_umask')
+    assert source.index('operations_release_runtime_preflight "$RELEASE"') < source.index('git -C "$REPO_ROOT" archive')
+    assert source.index('chmod -R a-w "$RELEASE"') < source.rindex('operations_release_runtime_preflight "$RELEASE"') < source.index('ln -sfn "$RELEASE" "$CURRENT"')
+    assert 'runuser -u "$runtime_user"' in HELPER.read_text()
+    assert 'ENVIRONMENT=local DATABASE_URL=sqlite:///:memory:' in HELPER.read_text()
