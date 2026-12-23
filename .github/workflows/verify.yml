@@ -90,6 +90,11 @@ jobs:
         run: |
           docker pull postgres:16-alpine
           python -m pytest tests/test_isolated_restore_docker.py -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify immutable release runtime as nonroot under restrictive caller umask
+        run: sudo bash ../scripts/test_release_permissions.sh "$(command -v node)"
       - name: Verify non-root backend image from private source permissions
         run: python ../scripts/verify_container_runtime.py backend
       - name: Verify actual encrypted offsite backup and restore with synthetic data

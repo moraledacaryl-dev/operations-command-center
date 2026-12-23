@@ -85,10 +85,20 @@ wait_for_url() {
   return 1
 }
 
-mkdir -p "$RELEASES_DIR" "$BACKUP_DIR"
+# An inherited private mask is appropriate for the SSH wrapper, but silently makes
+# generated code and venv/npm directories inaccessible to the service user.
+# Keep backup creation private; reset only the code-material umask here.
+operations_private_backup_dir "$BACKUP_DIR"
+operations_release_material_umask
+mkdir -p "$RELEASES_DIR"
 getent group operations >/dev/null || groupadd --system operations
 id operations >/dev/null 2>&1 || useradd --system --gid operations --home-dir /var/lib/operations-command-center --shell /usr/sbin/nologin operations
 install -d -o operations -g operations -m 0750 /var/lib/operations-command-center/uploads /var/cache/operations-command-center/frontend
+# Never reuse an inaccessible exact immutable release, and never chmod an older
+# failed candidate into service. A changed, certified release uses a fresh path.
+if [[ -d "$RELEASE" ]]; then
+  operations_release_runtime_preflight "$RELEASE"
+fi
 cleanup_staging
 mkdir -p "$STAGING_RELEASE"
 git -C "$REPO_ROOT" archive "$CANDIDATE_SHA" | tar -x -C "$STAGING_RELEASE"
@@ -199,6 +209,7 @@ else
 fi
 chown -R root:root "$RELEASE"
 chmod -R a-w "$RELEASE"
+operations_release_runtime_preflight "$RELEASE"
 
 # Console-script shebangs retain their staging path after an immutable release
 # is moved. Production commands therefore use `python -m`, and activation must
@@ -238,9 +249,11 @@ if ready.get("ready") is not True:
 PY
 
 HTML="$(wait_for_url "$PUBLIC_URL/login")"
-ASSET_PATH="$(printf '%s' "$HTML" | grep -oE '/_next/static/[^" ]+\.(css|js)' | head -1)"
-test -n "$ASSET_PATH"
-curl -fsS -o /dev/null "$PUBLIC_URL$ASSET_PATH"
+mapfile -t ASSET_PATHS < <(printf '%s' "$HTML" | grep -oE '/_next/static/[^" ]+\.(css|js)' | sort -u)
+test "${#ASSET_PATHS[@]}" -gt 0
+for ASSET_PATH in "${ASSET_PATHS[@]}"; do
+  curl -fsS --max-time 15 -o /dev/null "$PUBLIC_URL$ASSET_PATH"
+done
 
 OPERATIONS_SMOKE_BASE="$PUBLIC_URL/api" \
 OPERATIONS_PUBLIC_ORIGIN="$PUBLIC_URL" \
