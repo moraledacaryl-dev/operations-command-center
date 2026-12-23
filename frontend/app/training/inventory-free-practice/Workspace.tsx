@@ -25,7 +25,7 @@ const independentCases = {
   'cook:0': { station: 'Prep log', prompt: 'A batch used 525 mL of cream and made 9 usable portions. Save actual prep and verify its recorded activity.' },
 } as const;
 export type PracticeCase = keyof typeof independentCases;
-export default function Workspace({challenge, onExit}: {challenge?: PracticeCase; onExit?: () => void} = {}) {
+export default function Workspace({challenge, onExit, onPassed}: {challenge?: PracticeCase; onExit?: () => void; onPassed?: () => void} = {}) {
   const scenario = challenge ? independentCases[challenge] : undefined;
   const [station, setStation] = useState<Station>(scenario?.station ?? 'Counting');
   const [counts, setCounts] = useState(BLANK_COUNTS);
@@ -49,6 +49,7 @@ export default function Workspace({challenge, onExit}: {challenge?: PracticeCase
     if(challenge==='counter:1') passed=!!saved && Number(saved.eggs)===9 && Number(saved.flour)===860 && Number(saved.cream)===1150 && submitted && !dirtyCounts;
     if(challenge==='receiver:0') passed=received===3 && rejectedQty===2 && log.filter(entry=>entry.title==='Sample delivery recorded').length===1;
     if(challenge==='cook:0') passed=evidence?.cream===525 && evidence?.portions===9 && log.length===1;
+    if(passed)onPassed?.();
     setFeedback(passed?'Sample exercise passed. Show the saved result to your trainer before live work. (This result is not a saved staff grade.)':'The saved sample result does not match the task yet. Recheck actual facts and retry, or reset the sample to begin again.');
   }
   const dirtyCounts = saved === null || items.some(item => counts[item.id] !== saved[item.id]);
