@@ -100,3 +100,17 @@ def test_staff_purchase_review_outbox(setup):
     assert envelope['payload']['data']['reconciliation_status']=='pending_staff_reimbursement_review'
     actor['id']=a.id
     assert c.post(path,json={**p,'paid':False,'payment_reference':None,'client_reference':'test-2'}).status_code==422
+
+
+def test_private_approved_staff_source_distinct_key(setup,monkeypatch):
+    c,db,actor,owner,a,b,other,temp=setup
+    path='/api/staff-supply-purchases';p={'item_description':'Synthetic soap','actual_amount':'25.00','paid':True,'receipt_reference':'PRIVATE receipt','supplier_name':'Synthetic vendor','client_reference':'source-review-1'}
+    actor['id']=a.id;row=c.post(path,json=p).json()
+    route=f'/api/integrations/staff-supply-purchase-review/{row["id"]}/verify'
+    monkeypatch.setenv('INVENTORY_DELIVERY_ROSTER_KEY','A'*32);monkeypatch.setenv('INVENTORY_STAFF_PURCHASE_REVIEW_KEY','B'*32)
+    assert c.post(route,headers={'X-Integration-Api-Key':'A'*32}).status_code==401
+    assert c.post(route,headers={'X-Integration-Api-Key':'B'*32}).status_code==409
+    actor['id']=owner.id;assert c.post(path+'/'+str(row['id'])+'/review',json={'decision':'approved_for_followup','note':'Owner reviewed actual invoice'}).status_code==200
+    source=c.post(route,headers={'X-Integration-Api-Key':'B'*32});assert source.status_code==200,source.text
+    data=source.json();assert data['source_event_id']==f'staff-supply-purchase:{row["id"]}:owner-approved' and data['receipt_reference']=='PRIVATE receipt' and data['paid'] is True
+    assert c.post(route).status_code==401

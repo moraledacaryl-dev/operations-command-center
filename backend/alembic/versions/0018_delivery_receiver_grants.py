@@ -26,5 +26,8 @@ def upgrade():
 
 
 def downgrade():
+    if op.get_context().as_sql:raise RuntimeError('Offline downgrade cannot verify delivery access audit')
+    conn=op.get_bind()
+    if any(conn.execute(sa.text('SELECT COUNT(*) FROM '+table)).scalar_one()>0 for table in ('delivery_receiver_grant_audit','delivery_receiver_grants')):raise RuntimeError('Cannot downgrade: delivery access audit exists. Preserve records.')
     op.drop_table("delivery_receiver_grant_audit")
     op.drop_table("delivery_receiver_grants")
