@@ -63,7 +63,7 @@ export function IndependentShiftChallenge({user,path}:{user:Entity;path:string})
     return()=>observer.disconnect();
   },[c,path,observing,save]);
   if(process.env.NEXT_PUBLIC_TRAINING_MODE!=='true'||!ready)return null;
-  if(!c)return path==='/training'&&hasCapability(user,'manage_department')?<section className="shift-challenge-entry"><div><h2>Staff shift challenges</h2><p>Read the follow-ups employees saved on their training jobs.</p></div><Link className="btn" href="/training/shift-review">Review shift follow-ups</Link></section>:null;
+  if(!c)return path==='/training'&&hasCapability(user,'manage_department')?<details className="shift-challenge-entry"><summary>Trainer: staff shift challenges</summary><div><h2>Staff shift challenges</h2><p>Read the follow-ups employees saved on their training jobs.</p></div><Link className="btn" href="/training/shift-review">Review shift follow-ups</Link></details>:null;
 
   async function start() {
     if(!c || busy)return;setBusy(true);setMessage('');

@@ -125,7 +125,8 @@ async function allCursorPages(path: string, params: Record<string, any> = {}): P
 }
 
 export const api = {
-  trainingProfile: () => request<{profile_id:string;restore_id?:string;storage:Record<string,string>}>('/training-transfer/profile'),
+  trainingProfile: () => request<{profile_id:string;restore_id?:string;restart_id?:string;storage:Record<string,string>}>('/training-transfer/profile'),
+  restartTraining: (learning_state:Record<string,string>) => request<{profile_id:string;restore_id?:string;restart_id?:string;storage:Record<string,string>}>('/training-transfer/restart',{method:'POST',body:JSON.stringify({confirmation:'RESTART',learning_state})}),
   exportTrainingCopy: (password:string,learning_state:Record<string,string>) => request<Blob>('/training-transfer/export',{method:'POST',body:JSON.stringify({password,learning_state})},'blob'),
   importTrainingCopy: (form:FormData) => request<{ready:boolean;message:string}>('/training-transfer/import',{method:'POST',body:form}),
   prepareTrainingReview: (reference:string,department_id:number) => request<{reference:string;record_id:number;related_record_id:number}>('/training-practice/review-case',{method:'POST',body:JSON.stringify({reference,department_id})}),

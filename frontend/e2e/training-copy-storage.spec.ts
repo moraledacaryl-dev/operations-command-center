@@ -22,3 +22,24 @@ test('full browser storage rolls a failed restore back and keeps the prior copy'
   storage.setItem=(key,value)=>{if(!failed&&key==='ho-ops-verified-workflow-v1:1'){failed=true;throw new Error('Quota')}save(key,value)};
   expect(()=>restoreTrainingCopy(storage,'1',{profile_id:'a',restore_id:'b',storage:{'ho-ops-verified-workflow-v1:1':'{}'}})).toThrow();expect(storage.getItem('ho-ops-structured-course-v2:1')).toBe('{"earlier":true}');
 });
+
+test('restarting one login clears all its learning but keeps authentication and other learners',()=>{
+  const storage=store();storage.setItem('cc_user','keep login');
+  storage.setItem('ho-ops-structured-course-v2:1','{"passed":["orientation"]}');
+  storage.setItem('ho-ops-scenario-drafts-v1:1','{"draft":true}');
+  storage.setItem('ho-ops-structured-course-v2:10','{"other":true}');
+  const profile={profile_id:'a',restore_id:'b',restart_id:'fresh',storage:{'ho-ops-structured-course-v2:1':'{"old":true}'}};
+  restoreTrainingCopy(storage,'1',profile);
+  expect(trainingCopyStorage(storage,'1')).toEqual({});
+  expect(storage.getItem('cc_user')).toBe('keep login');
+  expect(storage.getItem('ho-ops-structured-course-v2:10')).toBe('{"other":true}');
+  storage.setItem('ho-ops-structured-course-v2:1','{"new":true}');
+  restoreTrainingCopy(storage,'1',profile);
+  expect(storage.getItem('ho-ops-structured-course-v2:1')).toBe('{"new":true}');
+});
+test('failed restart marker write restores the previous learning',()=>{
+  const storage=store();storage.setItem('ho-ops-structured-course-v2:1','{"saved":true}');const save=storage.setItem;let failed=false;
+  storage.setItem=(key,value)=>{if(!failed&&key==='ho-training-profile-v1:1'){failed=true;throw new Error('Quota')}save(key,value)};
+  expect(()=>restoreTrainingCopy(storage,'1',{profile_id:'a',restart_id:'new',storage:{}})).toThrow();
+  expect(storage.getItem('ho-ops-structured-course-v2:1')).toBe('{"saved":true}');
+});

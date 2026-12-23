@@ -12,11 +12,23 @@ export function trainingCopyStorage(storage:CopyStorage, userId?:string):Record<
   }
   return output;
 }
-export function restoreTrainingCopy(storage:CopyStorage,userId:string,profile:{profile_id:string;restore_id?:string;storage:Record<string,string>}) {
+export function restoreTrainingCopy(storage:CopyStorage,userId:string,profile:{profile_id:string;restore_id?:string;restart_id?:string;storage:Record<string,string>}) {
   const marker='ho-training-profile-v1:'+userId;
-  const revision=profile.profile_id+':'+(profile.restore_id||'original');
+  const revision=profile.profile_id+':'+(profile.restore_id||'original')+(profile.restart_id?':restart:'+profile.restart_id:'');
   const previousMarker=storage.getItem(marker);
   if(previousMarker===revision)return;
+  if(profile.restart_id){
+    const before=trainingCopyStorage(storage,userId);
+    try {
+      for(const key of Object.keys(before))storage.removeItem(key);
+      storage.setItem(marker,revision);
+    } catch(error) {
+      for(const [key,value] of Object.entries(before))storage.setItem(key,value);
+      if(previousMarker===null)storage.removeItem(marker);else storage.setItem(marker,previousMarker);
+      throw error;
+    }
+    return;
+  }
   if(!profile.restore_id){storage.setItem(marker,revision);return;}
   const before=trainingCopyStorage(storage,userId);
   const restored=profile.storage;

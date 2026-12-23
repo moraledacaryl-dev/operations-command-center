@@ -226,6 +226,7 @@ test('staff can find practice for each assigned team', async ({ page }) => {
   }, member);
   await page.route('**/api/**', route => route.fulfill({ status:200, json:{items:[],unread_count:0} }));
   await page.goto('/training');
+  await page.getByText('Learning tools and trainer review', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Practice Café' })).toBeVisible();
   await page.getByRole('button', { name: 'Practice Kitchen' }).click();
   await expect(page.locator('#practice-department-filter')).toHaveValue('Kitchen');

@@ -30,6 +30,7 @@ async function startDemo(page: import('@playwright/test').Page, withWorkflow = f
 test('first open makes Start obvious, then moves the orange focus after real user input', async ({ page }) => {
   await startDemo(page);
   await page.goto('/training');
+  await page.getByText('Learning tools and trainer review', { exact: true }).click();
   await expect(page.getByTestId('training-start-here')).toBeVisible();
   await expect(page.getByTestId('training-spotlight')).toContainText('Welcome! Start your first lesson');
   await page.getByRole('button', { name: 'Start guided lesson' }).click();
@@ -73,6 +74,7 @@ test('dismissal is optional, and any trainee can restart the guided lesson', asy
   await expect(page.getByTestId('training-spotlight')).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('training-spotlight')).toHaveCount(0);
+  await page.getByText('Learning tools and trainer review', { exact: true }).click();
   await page.getByTestId('show-lesson-arrows').click();
   await expect(page.getByTestId('training-spotlight')).toContainText('Step 1: Read');
   await page.getByTestId('repeat-current-lesson').click();
