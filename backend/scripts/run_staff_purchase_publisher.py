@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 
 MARKER=Path("/etc/hiddenoasis/operations-staff-purchase-publisher.enabled")
 OPERATIONS_ACTIVE=Path("/opt/operations-command-center/current")
@@ -34,6 +35,9 @@ def main():
     if not authorized():
         print(json.dumps({"publisher_authorized":False}))
         return 1
+    if sys.argv[1:]==["--check-only"]:
+        print(json.dumps({"publisher_authorized":True}));return 0
+    if sys.argv[1:]:return 1
     # Import the database/publisher only after release and credential checks.
     from scripts.publish_staff_purchase_reviews import publish_once
     for _ in range(8):

@@ -11,6 +11,7 @@ WorkingDirectory=/opt/operations-command-center/current/backend
 EnvironmentFile=/etc/hiddenoasis/operations.env
 Environment=PYTHONDONTWRITEBYTECODE=1
 UMask=0077
+ExecCondition=/opt/operations-command-center/current/backend/.venv/bin/python -m scripts.run_staff_purchase_publisher --check-only
 ExecStart=/opt/operations-command-center/current/backend/.venv/bin/python -m scripts.run_staff_purchase_publisher
 TimeoutStartSec=150
 NoNewPrivileges=true
