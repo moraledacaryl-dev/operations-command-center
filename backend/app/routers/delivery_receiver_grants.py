@@ -253,8 +253,9 @@ def require_staff_purchase_review_key(x_integration_api_key:str|None=Header(defa
     if not x_integration_api_key or not hmac.compare_digest(expected,x_integration_api_key):raise HTTPException(401,'Invalid staff purchase review credential')
 
 def approved_purchase_source(db,row):
+    if row.status!='approved_for_followup' or not row.reviewed_at or not row.reviewer_id:raise HTTPException(409,'Staff purchase requires owner approval')
     submitter=db.get(models.User,row.submitted_by_id); reviewer=db.get(models.User,row.reviewer_id)
-    if row.status!='approved_for_followup' or not row.reviewed_at or not submitter or not reviewer:raise HTTPException(409,'Staff purchase requires owner approval')
+    if not submitter or not reviewer:raise HTTPException(409,'Staff purchase requires owner approval')
     return {**purchase_view(row),'submitted_by_name':submitter.name,'reviewed_by_owner_id':reviewer.id,'reviewed_by_owner_name':reviewer.name,'source_event_id':f'staff-supply-purchase:{row.id}:owner-approved','currency':'PHP'}
 
 @router.post('/integrations/staff-supply-purchase-review/list')

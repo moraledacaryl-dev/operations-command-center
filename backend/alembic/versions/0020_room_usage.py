@@ -1,5 +1,5 @@
 """Staged room supplies draft; rebase down_revision to 0019_staff_supply_purchase when integrating."""
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 revision="0020_room_usage"
 down_revision="0019_staff_supply_purchase"
@@ -20,4 +20,11 @@ def upgrade():
         sa.Column("updated_at",sa.DateTime(timezone=True),nullable=False))
 
 def downgrade():
+    if context.is_offline_mode():
+        raise RuntimeError("Room usage downgrade requires online database inspection; preserve all audit records.")
+    connection=op.get_bind()
+    if connection.dialect.name=="postgresql":
+        connection.execute(sa.text("LOCK TABLE room_usage_drafts IN ACCESS EXCLUSIVE MODE"))
+    if connection.execute(sa.text("SELECT 1 FROM room_usage_drafts LIMIT 1")).first() is not None:
+        raise RuntimeError("Cannot downgrade room usage: room_usage_drafts contains records or audit metadata. Preserve the database and use a forward fix.")
     op.drop_table("room_usage_drafts")
