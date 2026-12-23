@@ -125,6 +125,15 @@ async function allCursorPages(path: string, params: Record<string, any> = {}): P
 }
 
 export const api = {
+  staffSupplyPurchases: () => request<Entity[]>('/staff-supply-purchases'),
+  submitStaffSupplyPurchase: (payload:Entity) => request<Entity>('/staff-supply-purchases',{method:'POST',body:JSON.stringify(payload)}),
+  reviewStaffSupplyPurchase: (id:number,payload:Entity) => request<Entity>(`/staff-supply-purchases/${id}/review`,{method:'POST',body:JSON.stringify(payload)}),
+  deliveryGrant: () => request<{operations_user_id:number}>('/delivery-receiver-me'),
+  deliverySettings: () => request<{operations_user_id:number;display_name:string;eligible:boolean;enabled:boolean;ready:boolean}[]>('/delivery-receiver-settings'),
+  setDeliveryGrant: (id:number,enabled:boolean) => request<Entity>(`/delivery-receiver-settings/${id}`,{method:'PUT',body:JSON.stringify({enabled})}),
+  expectedDeliveries: () => request<any[]>('/expected-deliveries'),
+  reportDeliveryCOD: (id:string,payload:Entity) => request<Entity>(`/expected-deliveries/${id}/cod-payment`,{method:'POST',body:JSON.stringify(payload)}),
+  confirmExpectedDelivery: (id:string,payload:Entity) => request<Entity>(`/expected-deliveries/${id}/receipt`,{method:'POST',body:JSON.stringify(payload)}),
   trainingProfile: () => request<{profile_id:string;restore_id?:string;storage:Record<string,string>}>('/training-transfer/profile'),
   exportTrainingCopy: (password:string,learning_state:Record<string,string>) => request<Blob>('/training-transfer/export',{method:'POST',body:JSON.stringify({password,learning_state})},'blob'),
   importTrainingCopy: (form:FormData) => request<{ready:boolean;message:string}>('/training-transfer/import',{method:'POST',body:form}),

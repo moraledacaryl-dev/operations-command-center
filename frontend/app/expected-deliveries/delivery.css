@@ -1,0 +1,17 @@
+.delivery-desk { min-width: 0; max-width: 1040px; width: 100%; }
+.delivery-desk .topbar { margin-bottom: 6px; }
+.delivery-desk .card { min-width: 0; max-width: 100%; box-sizing: border-box; display: grid; gap: 14px; border-radius: 16px; }
+.delivery-desk fieldset { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.delivery-desk label { display: grid; min-width: 0; gap: 6px; font-weight: 600; font-size: .88rem; }
+.delivery-desk input:not([type='checkbox']), .delivery-desk textarea, .delivery-desk select { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 10px 12px; color: inherit; background: var(--surface, #fff); border: 1px solid #9fafaa; border-radius: 9px; min-height: 44px; font: inherit; font-weight: 400; }
+.delivery-desk input[type='checkbox'] { width: 20px; height: 20px; }
+.delivery-desk .btn { min-height: 46px; border-radius: 10px; padding: 10px 16px; font-weight: 650; cursor: pointer; }
+.delivery-desk .btn.primary { color: #fff; background: #244b3d; border-color: #244b3d; }
+.delivery-desk .btn:disabled { opacity: .6; cursor: wait; }
+.delivery-desk p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.delivery-desk h2, .delivery-desk h3 { margin: 0; }
+.delivery-desk legend { max-width: 100%; overflow-wrap: anywhere; font-weight: 650; }
+.delivery-desk ul { margin: 0; padding-left: 20px; }
+@media(max-width:480px) { .delivery-desk .card { padding: 14px !important; } .delivery-desk .btn.primary { flex: 1 1 100%; } }
+
+.delivery-desk button.btn.delivery-secondary { background: transparent !important; color: #244b3d !important; border: 1px solid #839c91 !important; box-shadow: none !important; }

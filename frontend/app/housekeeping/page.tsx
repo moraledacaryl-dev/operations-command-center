@@ -19,7 +19,7 @@ type Turnover = {
   needs_another_clean?: boolean;
   booking_updates?: { status: string; origin: string; check_in: string | null; check_out: string | null; reported_at: string }[];
 };
-type Board = { date: string; rooms: Turnover[]; can_schedule: boolean; can_clean: boolean; can_inspect: boolean; accounting_connected?: boolean };
+type Board = { date: string; rooms: Turnover[]; can_schedule: boolean; can_clean: boolean; can_inspect: boolean; accounting_connected?: boolean; room_usage_enabled?: boolean };
 const STATUS_TEXT: Record<string,string> = {
   'No cleaning request': 'No cleaning request for this date',
   'Needs cleaning': 'Waiting to be cleaned',
@@ -230,6 +230,7 @@ export default function HousekeepingPage() {
                 </label>)}
               </div>
             </>}
+            {board?.room_usage_enabled && board.can_clean && row.id && ['Cleaning', 'For inspection', 'Cleared', 'Needs rework'].includes(row.status) && <RoomSupplies turnoverId={row.id} />}
             {row.status === 'Cleaning' && mine && board?.can_clean && <button className="btn" type="button"
               disabled={isBusy || checks !== row.checklist.length}
               onClick={() => void act(row, '/turnovers/' + row.id + '/submit')}>Send for inspection</button>}
@@ -248,5 +249,52 @@ export default function HousekeepingPage() {
       })}
     </div>
     {board && !visible.length && <p role="status">No rooms match this view.</p>}
+  </div>;
+}
+
+type SupplyOption = { id: string; name: string; unit: string };
+type SupplyState = { status: string; lines: { item_id: string; quantity: string }[]; catalog: { location: string; items: SupplyOption[] }; can_record: boolean; can_approve: boolean; submitted_by_name?: string };
+function RoomSupplies({ turnoverId }: { turnoverId: number }) {
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<SupplyState | null>(null);
+  const [quantities, setQuantities] = useState<Record<string,string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const path = '/turnovers/' + turnoverId + '/supplies';
+  async function load() {
+    setBusy(true); setError('');
+    try {
+      const value = await call<SupplyState>(path);
+      setState(value);
+      setQuantities(Object.fromEntries(value.lines.map(line => [line.item_id, String(line.quantity)])));
+    } catch { setError('Room supplies are unavailable. Ask your lead for help.'); }
+    finally { setBusy(false); }
+  }
+  async function submit(approve: boolean) {
+    setBusy(true); setError('');
+    try {
+      const lines = Object.entries(quantities).filter(([,quantity]) => Number(quantity)>0).map(([item_id,quantity])=>({item_id,quantity}));
+      await call(path+(approve?'/approve':''), {method:approve?'POST':'PUT', ...(approve?{}:{body:JSON.stringify({lines})})});
+      await load();
+    } catch(e) { setError(e instanceof Error?e.message:'Could not save supplies.'); }
+    finally {setBusy(false);}
+  }
+  return <div className="hk-supplies">
+    <button type="button" className="btn secondary" aria-expanded={open} onClick={()=>{setOpen(!open);if(!open) void load();}}>{open?'Hide supplies':'Record supplies used'}</button>
+    {open && <>
+      {busy && <p role="status">Checking supplies…</p>}
+      {error && <p role="alert">{error}</p>}
+      {state && <>
+        <p><strong>{state.status}</strong> · {state.catalog.location}</p>
+        <p>Actual consumables only. Reusable towels and linen are separate.</p>
+        {state.submitted_by_name && <p>Recorded by {state.submitted_by_name}</p>}
+        {state.catalog.items.filter(item=>state.can_record || Number(quantities[item.id])>0).map(item=><label key={item.id} className="hk-supply-line">{item.name} ({item.unit})
+          <input aria-label={item.name+' ('+item.unit+')'} className="input" inputMode="decimal" type="number" min="0" step="any" value={quantities[item.id]||''} disabled={busy||!state.can_record} onChange={e=>setQuantities(v=>({...v,[item.id]:e.target.value}))}/>
+        </label>)}
+        {state.can_record && <button className="btn" disabled={busy||!Object.values(quantities).some(v=>Number(v)>0)} onClick={()=>void submit(false)}>Save for lead review</button>}
+        {state.can_approve && <button className="btn" disabled={busy} onClick={()=>void submit(true)}>{state.status==='Posting'?'Retry same approval':'Approve actual supplies used'}</button>}
+        {state.status==='Posted' && <p>Stock usage recorded. Ask your lead to reconcile any correction or rework supplies.</p>}
+      </>}
+    </>}
   </div>;
 }

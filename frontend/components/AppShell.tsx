@@ -21,6 +21,7 @@ type AdminNavItem = NavItem & { capability?: Capability; ownerOnly?: boolean };
 const homeItems: NavItem[] = [
   { href: '/', label: 'Today', icon: 'home' },
   { href: '/my-work', label: 'My Work', shortLabel: 'My Work', icon: 'check' },
+  { href: '/staff-supply-purchases', label: 'Supply purchases', icon: 'request' },
   { href: '/staff-guide', label: 'Staff Guide', icon: 'book' },
 ];
 
@@ -50,6 +51,7 @@ const activityItems: NavItem[] = [
 
 const adminItems: AdminNavItem[] = [
   { href: '/admin/appearance', label: 'Appearance', shortLabel: 'Appearance', icon: 'palette', ownerOnly: true },
+  { href: '/admin/delivery-access', label: 'Receive deliveries', shortLabel: 'Delivery access', icon: 'check', ownerOnly: true },
   { href: '/admin/users', label: 'People & Access', shortLabel: 'People', icon: 'guests', capability: 'manage_accounts' },
   { href: '/admin/approve', label: 'Approval Administration', shortLabel: 'Approvals', icon: 'check', capability: 'manage_approvals' },
   { href: '/admin/health', label: 'App status', shortLabel: 'Status', icon: 'health', capability: 'view_system_health' },
@@ -111,11 +113,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const menuRef = useRef<HTMLButtonElement>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [canReceive,setCanReceive]=useState(false);
+  useEffect(()=>{if(!user?.id||isNaN(Number(user.id))){setCanReceive(false);return;}let stale=false;const refresh=()=>api.deliveryGrant().then(()=>{if(!stale)setCanReceive(true)}).catch(()=>{if(!stale)setCanReceive(false)});void refresh();window.addEventListener('focus',refresh);return()=>{stale=true;window.removeEventListener('focus',refresh);};},[user?.id,path]);
   useEffect(() => { try { setCompact(localStorage.getItem('ops-sidebar-compact') === 'true'); } catch { /* Storage is optional. */ } }, []);
   const isLogin = path === '/login' || path === '/change-password';
   const trainingMode = process.env.NEXT_PUBLIC_TRAINING_MODE === 'true';
-  const homeNavigationItems: NavItem[] = trainingMode ? [{ href: '/training', label: 'Hands-on Training', icon: 'check' }, ...homeItems] : homeItems;
-  const isKnownRoute = ['/', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
+  const receptionNav: NavItem[] = canReceive ? [{href:'/expected-deliveries',label:'Expected deliveries',icon:'check'}] : [];
+  const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), ...homeItems.slice(0,2), ...receptionNav, ...homeItems.slice(2)];
+  const isKnownRoute = ['/', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
 
   useEffect(() => {
     const stored = getStoredUser();
@@ -242,7 +247,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const allNavItems = [...homeNavigationItems, ...teamItems, ...workItems, ...operationsItems, ...decisionItems, ...contentItems, ...peopleItems, ...activityItems, ...visibleAdminItems];
   const currentTeam = path === '/departments' ? teamItems.find(item => item.href !== '/bar' && item.departmentId === deptId) : undefined;
-  const currentPage = currentTeam?.label || [...allNavItems].sort((a, b) => b.href.length - a.href.length).find(item => isActivePath(path, item.href))?.label || 'Account';
+  const currentPage = path==='/expected-deliveries' ? 'Expected deliveries' : path==='/staff-supply-purchases' ? 'Supply purchases' : currentTeam?.label || [...allNavItems].sort((a, b) => b.href.length - a.href.length).find(item => isActivePath(path, item.href))?.label || 'Account';
   function toggleCompact() {
     const next = !compact;
     setCompact(next);

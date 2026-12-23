@@ -40,3 +40,8 @@
 .hk-correction label { display: grid; gap: 5px; font-weight: 700; }
 .hk-correction textarea { min-height: 78px; font-size: 16px; }
 .hk-practice-check { display: grid; gap: 8px; border-top: 1px solid #b7cdbf; padding-top: 12px; margin-top: 8px; }
+
+.hk-supplies { display: grid; gap: .55rem; padding-block: .5rem; }
+.hk-supplies p { margin: 0; }
+.hk-supply-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4rem, 7rem); align-items: center; gap: .6rem; }
+.hk-supply-line input { min-width: 0; width: 100%; }

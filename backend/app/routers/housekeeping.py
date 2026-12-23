@@ -298,7 +298,8 @@ def list_turnovers(
             "accounting_connected": bool(os.getenv("ACCOUNTING_ROOM_MAP_JSON", "").strip()),
             "can_schedule": _frontdesk(db, user),
             "can_clean": _house(db, user),
-            "can_inspect": _inspector(db, user)}
+            "can_inspect": _inspector(db, user),
+            "room_usage_enabled": bool(os.getenv("ROOM_USAGE_INVENTORY_URL", "").strip() and len(os.getenv("ROOM_USAGE_COMMAND_KEY", "")) >= 32)}
 
 
 @router.post("/turnovers", status_code=201)
