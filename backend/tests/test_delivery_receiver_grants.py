@@ -114,3 +114,44 @@ def test_private_approved_staff_source_distinct_key(setup,monkeypatch):
     source=c.post(route,headers={'X-Integration-Api-Key':'B'*32});assert source.status_code==200,source.text
     data=source.json();assert data['source_event_id']==f'staff-supply-purchase:{row["id"]}:owner-approved' and data['receipt_reference']=='PRIVATE receipt' and data['paid'] is True
     assert c.post(route).status_code==401
+
+
+def test_staff_purchase_worker_uses_only_dedicated_ingress(setup,monkeypatch):
+    import json,httpx
+    from scripts import publish_staff_purchase_reviews as publisher
+    from app.foundation_models import IntegrationEventOutbox
+    c,db,actor,owner,a,b,other,temp=setup
+    path='/api/staff-supply-purchases'
+    actor['id']=a.id
+    row=c.post(path,json={'item_description':'Synthetic purchase','actual_amount':'109.00','paid':True,'receipt_reference':'private evidence','payment_reference':'private original reference','client_reference':'scope-test'}).json()
+    actor['id']=owner.id
+    assert c.post(path+'/'+str(row['id'])+'/review',json={'decision':'approved_for_followup','note':'test'}).status_code==200
+    key='synthetic-scoped-accounting-key-not-production'
+    monkeypatch.setenv('ACCOUNTING_STAFF_PURCHASE_URL','http://accounting.example.invalid/')
+    monkeypatch.setenv('ACCOUNTING_STAFF_PURCHASE_KEY',key)
+    monkeypatch.setattr(publisher,'SessionLocal',sessionmaker(bind=db.get_bind()))
+    captured=[]
+    def post(url,**kwargs):
+        captured.append((url,kwargs))
+        return httpx.Response(200,json={'id':1,'status':'ready_for_review'},request=httpx.Request('POST',url))
+    monkeypatch.setattr(publisher.httpx,'post',post)
+    assert publisher.publish_once()
+    assert not publisher.publish_once()
+    url,kwargs=captured[0]
+    assert url=='http://accounting.example.invalid/api/integration-review/service-intake/staff-purchases'
+    assert kwargs['headers']['X-Staff-Purchase-Api-Key']==key
+    assert 'X-Integration-Api-Key' not in kwargs['headers']
+    assert kwargs['json']['source_app']=='operations' and kwargs['json']['financial_effect']=='reference_only' and kwargs['json']['amount']==0
+    assert kwargs['follow_redirects'] is False
+    db.expire_all()
+    event=db.query(IntegrationEventOutbox).one()
+    assert event.published_at and event.attempts==1
+    # Source-envelope tampering stays local and cannot transmit broader data.
+    event.published_at=None
+    envelope=json.loads(event.payload_json)
+    envelope['source_entity_type']='staff_purchase_stock_posting'
+    event.payload_json=json.dumps(envelope);db.commit()
+    assert not publisher.publish_once()
+    assert len(captured)==1
+    db.expire_all()
+    assert event.published_at is None and 'private evidence' not in event.last_error

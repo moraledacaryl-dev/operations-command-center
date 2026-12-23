@@ -19,8 +19,11 @@ def publish_once():
         event.attempts+=1
         try:
             envelope=json.loads(event.payload_json)
-            if envelope.get('source_app')!='operations' or envelope.get('financial_effect')!='reference_only' or envelope.get('amount')!=0:raise ValueError('Unexpected envelope')
-            r=httpx.post(f'{base}/api/integration-review/service-intake',headers={'X-Integration-Api-Key':key,'Idempotency-Key':envelope['idempotency_key']},json=envelope,timeout=15,follow_redirects=False,trust_env=False)
+            if (envelope.get('source_app')!='operations' or envelope.get('source_entity_type')!='staff_supply_purchase'
+                or (envelope.get('payload') or {}).get('event_type')!='procurement.staff_purchase.owner_reviewed'
+                or envelope.get('financial_effect')!='reference_only' or envelope.get('amount')!=0
+                or envelope.get('proposed_account_id') is not None or envelope.get('proposed_journal') is not None):raise ValueError('Unexpected envelope')
+            r=httpx.post(f'{base}/api/integration-review/service-intake/staff-purchases',headers={'X-Staff-Purchase-Api-Key':key,'Idempotency-Key':envelope['idempotency_key']},json=envelope,timeout=15,follow_redirects=False,trust_env=False)
             r.raise_for_status();data=r.json()
             if data.get('status') not in ('ready_for_review','accepted','rejected'):raise ValueError('Intake did not accept review')
             event.published_at=utc_now();event.last_error=None
