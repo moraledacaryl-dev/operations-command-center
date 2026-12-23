@@ -1,0 +1,13 @@
+[Unit]
+Description=Retry approved staff purchase reference transport (disabled until protected release)
+ConditionPathExists=/etc/hiddenoasis/operations-staff-purchase-publisher.enabled
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=10s
+RandomizedDelaySec=10s
+Unit=operations-staff-purchase-publisher.service
+
+[Install]
+WantedBy=timers.target
