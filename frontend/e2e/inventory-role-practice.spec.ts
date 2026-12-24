@@ -77,12 +77,37 @@ for (const [orientation, viewport] of [['portrait',{width:768,height:1024}],['la
     await expect(page.getByText('5,000 mL',{exact:true})).toBeVisible();
     await expect(page.getByRole('button',{name:'Record sample receipt'})).toBeDisabled();
 
-    await page.getByRole('button',{name:'Prep log',exact:true}).click();
-    await page.getByLabel('Actual cream used (mL)',{exact:true}).fill('585');
-    await page.getByLabel('Usable portions packed',{exact:true}).fill('11');
+    await page.getByRole('button',{name:'Kitchen reference',exact:true}).click();
+    await page.getByRole('button',{name:'Ingredient',exact:true}).click();
+    await page.getByLabel('Scale by ingredient').selectOption('0');
+    await page.getByLabel('Amount on hand').fill('2');
+    await page.getByLabel('Unit',{exact:true}).selectOption('L');
+    await expect(page.getByText('Estimated servings: 20',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Record Batch Prep'}).click();
+    await expect(page.getByLabel('Actual flour used (g)')).toHaveValue('1000');
+    await page.getByLabel('Keep proportions').uncheck();
+    await page.getByLabel('Actual salt used (g)').fill('34');
+    await expect(page.getByLabel('Actual cream used (mL)')).toHaveValue('2000');
+    await page.getByLabel('Batch label on the packs').fill('DEMO-PREP-21');
+    await page.getByLabel('Usable portions packed',{exact:true}).fill('19');
     await page.getByRole('button',{name:'Save actual prep'}).click();
-    await expect(page.getByText('585 mL cream used · 11 usable portions',{exact:true})).toBeVisible();
+    await expect(page.getByText('Actual prep draft saved',{exact:true})).toBeVisible();
+    await expect(page.getByText(/DEMO-PREP-21.*34 g Salt.*19 usable portions/)).toBeVisible();
     await expect(page.getByText('5,000 mL',{exact:true})).toBeVisible();
+
+    await page.getByRole('button',{name:'Batch Prep',exact:true}).click();
+    await page.getByRole('button',{name:'Servings',exact:true}).click();
+    await page.getByLabel('Servings to make').fill('4');
+    await page.getByRole('button',{name:'Record Batch Prep'}).click();
+    await expect(page.getByLabel('Actual cream used (mL)')).toHaveValue('400');
+    await page.getByLabel('Actual flour used (g)').fill('300');
+    await expect(page.getByLabel('Actual cream used (mL)')).toHaveValue('600');
+    await page.getByLabel('Batch label on the packs').fill('DEMO-PREP-21');
+    await page.getByLabel('Usable portions packed').fill('6');
+    await page.getByRole('button',{name:'Save actual prep'}).click();
+    await expect(page.getByText('This batch already has a report. Check Practice activity.')).toBeVisible();
+    await expect(page.getByText('Actual prep draft saved',{exact:true})).toHaveCount(1);
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
 
     await page.getByRole('button',{name:'Reset practice',exact:true}).click();
     await page.getByRole('button',{name:'Keep practicing',exact:true}).click();
@@ -97,3 +122,42 @@ for (const [orientation, viewport] of [['portrait',{width:768,height:1024}],['la
     expect(writes).toEqual([]);
   });
 }
+
+test('Named stock request and independent owner review use sample records only',async({page})=>{
+  const writes:string[]=[];
+  await page.setViewportSize({width:1024,height:768});
+  await page.addInitScript(()=>{
+    localStorage.setItem('cc_user',JSON.stringify({id:7111,name:'Fictional Inventory trainee',email:'counter@training.invalid',role:'staff',is_active:true,departments:[{id:41,name:'Housekeeping',is_primary:true}],primary_department_id:41,capabilities:{}}));
+    localStorage.setItem('cc_department_id','41');
+  });
+  await page.route('**/api/**',async route=>{
+    if(route.request().method()!=='GET')writes.push(route.request().method());
+    await route.fulfill({json:{items:[],counts:{},unread_count:0}});
+  });
+  await page.goto('/training/inventory-practice');
+  await expect(page.getByRole('heading',{name:'Inventory practice',exact:true})).toBeVisible();
+  await page.getByLabel('Choose your assigned role').selectOption('staff');
+  await page.getByLabel('Choose lesson').selectOption('1');
+  await expect(page.getByText('Video not published.',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Start trainer-led sample practice'}).click();
+  await page.getByRole('button',{name:'Request stock',exact:true}).click();
+  await page.getByLabel('Store',{exact:true}).selectOption('Housekeeping Store');
+  await page.getByLabel('Item',{exact:true}).selectOption('Sample soap · pcs');
+  await page.getByLabel('Quantity (pcs)',{exact:true}).fill('5');
+  await expect(page.getByLabel('Note (optional)')).toHaveValue('');
+  await page.getByRole('button',{name:'Send request'}).click();
+  await page.getByRole('button',{name:'Check saved sample work'}).click();
+  await expect(page.getByText('Sample request sent. Your manager will check it.',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Return to lesson'}).click();
+  await page.getByLabel('Choose your assigned role').selectOption('owner');
+  await page.getByLabel('Choose lesson').selectOption('4');
+  await page.getByRole('button',{name:'Start trainer-led sample practice'}).click();
+  await page.getByRole('button',{name:'Check staff request'}).click();
+  await page.getByLabel('Store',{exact:true}).selectOption('Housekeeping Store');
+  await page.getByLabel('Requested quantity (pcs)').fill('5');
+  await page.getByLabel('Who reviews?').selectOption('Authorized independent approver');
+  await page.getByRole('button',{name:'Approve request'}).click();
+  await page.getByRole('button',{name:'Check saved sample work'}).click();
+  await expect(page.getByText('Sample request reviewed.',{exact:false})).toBeVisible();
+  expect(writes).toEqual([]);
+});
