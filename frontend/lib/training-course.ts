@@ -69,7 +69,7 @@ export const COURSE_GUIDES: Record<string, CourseGuide> = {
   },
   'room-arrivals': {
     keyTerms: ["Room cleaning", "planned arrivals and departures", "guest status", "what actually happened", "guest has left", "Recorded checkout", "not the same as a clean room"],
-    explanation: 'Room cleaning shows planned arrivals and departures, guest status and cleaning work separately. Front Desk records what actually happened. Housekeeping must wait until the guest has left before beginning a checkout clean.',
+    explanation: 'Room cleaning shows planned arrivals and departures, guest status and cleaning work separately. Front Desk records what actually happened. Housekeeping must wait until the guest has left before beginning a checkout clean. Open Room supplies. Check only what you used. Enter the total for each item. Check the unit. If asked, choose the lot on the pack. Check the totals and tap Confirm usage once. That is your report. Your lead checks the room separately.',
     example: 'A practice guest leaves Solace. Front Desk records checkout, Housekeeping cleans the room and an authorized supervisor checks the work before it can be released.',
     incorrectExample: 'A cleaner sees a departure planned for today and enters the room without confirming the guest checked out.',
     whyIncorrect: 'A plan is not proof that the guest has departed. Always check the recorded status and ask Front Desk when unsure.',

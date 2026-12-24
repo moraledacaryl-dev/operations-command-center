@@ -230,7 +230,7 @@ export default function HousekeepingPage() {
                 </label>)}
               </div>
             </>}
-            {board?.room_usage_enabled && board.can_clean && row.id && ['Cleaning', 'For inspection', 'Cleared', 'Needs rework'].includes(row.status) && <RoomSupplies turnoverId={row.id} />}
+            {(board?.room_usage_enabled || process.env.NEXT_PUBLIC_TRAINING_MODE === "true") && board?.can_clean && row.id && ['Cleaning', 'For inspection', 'Cleared', 'Needs rework'].includes(row.status) && (process.env.NEXT_PUBLIC_TRAINING_MODE === "true" ? <PracticeSupplies key={row.id}/> : <RoomSupplies key={row.id} turnoverId={row.id} />)}
             {row.status === 'Cleaning' && mine && board?.can_clean && <button className="btn" type="button"
               disabled={isBusy || checks !== row.checklist.length}
               onClick={() => void act(row, '/turnovers/' + row.id + '/submit')}>Send for inspection</button>}
@@ -252,83 +252,165 @@ export default function HousekeepingPage() {
   </div>;
 }
 
-type SupplyOption = { id: string; name: string; unit: string; lot_required:boolean; lots:{id:string;number:string;expiry?:string}[] };
-type SupplementState = { revision:number; mode:string; reason:string; status:string; lines:{item_id:string;quantity:string;lot_id?:string|null}[] };
-type SupplyState = { revisions:SupplementState[]; can_supplement:boolean; supplement_can_approve:boolean; status: string; lines: { item_id: string; quantity: string; lot_id?:string|null }[]; catalog: { location: string; items: SupplyOption[] }; can_record: boolean; can_approve: boolean; submitted_by_name?: string };
-function RoomSupplies({ turnoverId }: { turnoverId: number }) {
-  const [open, setOpen] = useState(false);
-  const [state, setState] = useState<SupplyState | null>(null);
-  const [quantities, setQuantities] = useState<Record<string,string>>({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+type SupplyOption = { id:string; name:string; unit:string; precision:number; lot_required:boolean; lots:{id:string;number:string;expiry?:string}[] };
+type SupplyLine = { item_id:string; quantity:string; unit?:string; lot_id?:string|null };
+type Report = { configuration_revision:number; revision:number; mode:string; reason:string; status:string; lines:SupplyLine[]; submitted_by_name?:string };
+type SupplyState = Report & { revisions:Report[]; can_supplement:boolean; supplement_can_approve:boolean; can_retry:boolean; catalog:{ configuration_revision:number; location:string; items:SupplyOption[] }; can_record:boolean; can_approve:boolean };
+
+function UsageChecklist({items,initial=[],busy,onSave,mode='initial'}:{
+  items:SupplyOption[]; initial?:SupplyLine[]; busy:boolean; onSave:(lines:SupplyLine[],reason:string)=>void;
+  mode?:'initial'|'additional'|'return';
+}) {
+  const [lines,setLines]=useState<SupplyLine[]>(initial);
+  const [reason,setReason]=useState('');
+  const update=(id:string,change:Partial<SupplyLine>)=>setLines(prev=>prev.map(l=>l.item_id===id?{...l,...change}:l));
+  const valid=lines.length>0 && lines.length<=40 && lines.every(line=>{
+    const item=items.find(x=>x.id===line.item_id);
+    return item && /^\d+(\.\d+)?$/.test(line.quantity) && Number(line.quantity)>0 &&
+      (line.quantity.split('.')[1]||'').replace(/0+$/,'').length<=(item.precision??4) &&
+      (!item.lot_required || item.lots.some(l=>l.id===line.lot_id));
+  });
+  const totals=new Map<string,number>();
+  for(const line of lines){
+    const unit=items.find(x=>x.id===line.item_id)?.unit;
+    if(unit) totals.set(unit,(totals.get(unit)||0)+Math.round(Number(line.quantity)*10000));
+  }
+  return <div className="hk-supplies">
+    <p>{mode==='return'?'Check only items you put back in the store.':mode==='additional'?'Enter only what you used since your last report.':'What did you use? Check each item and enter how much you used.'}</p>
+    {items.map(item=>{
+      const line=lines.find(l=>l.item_id===item.id);
+      return <div key={item.id} className="hk-supply-line">
+        <label className="hk-choice"><input type="checkbox" checked={!!line} disabled={busy}
+          onChange={()=>setLines(prev=>line?prev.filter(l=>l.item_id!==item.id):[...prev,{item_id:item.id,quantity:'',unit:item.unit}])}/>
+          {item.name} · {item.unit}</label>
+        {line && <input className="input" placeholder={item.precision===0?"How many?":"How much?"} disabled={busy} aria-label={item.name+' ('+item.unit+')'}
+          inputMode="decimal" value={line.quantity} onChange={e=>update(item.id,{quantity:e.target.value})}/>}
+        {line && item.lot_required && <select className="input hk-lot-select" disabled={busy} aria-label={item.name+' verified lot'}
+          value={line.lot_id||''} onChange={e=>update(item.id,{lot_id:e.target.value})}>
+          <option value="">Choose the lot on the pack</option>
+          {item.lots.map(l=><option key={l.id} value={l.id}>{l.number}{l.expiry?' · '+l.expiry:''}</option>)}
+        </select>}
+      </div>;
+    })}
+    {mode!=='initial' && <label>Reason<input aria-label="Reason" placeholder="Why? Use at least 5 letters." className="input" disabled={busy} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></label>}
+    {valid?<div className="hk-usage-summary" aria-live="polite">
+      <strong>Total · {Array.from(totals,([u,n])=>n/10000+' '+u).join(' / ')}</strong>
+      {lines.map(l=><span key={l.item_id}>{items.find(i=>i.id===l.item_id)?.name} · {l.quantity} {items.find(i=>i.id===l.item_id)?.unit}</span>)}
+    </div>:lines.length>0 && <p>Check the amount and lot. Count pieces in whole numbers.</p>}
+    <button className="btn" type="button" disabled={busy||!valid||(mode!=='initial'&&reason.trim().length<5)}
+      onClick={()=>onSave(lines.map(l=>({...l,unit:items.find(i=>i.id===l.item_id)?.unit})),reason)}>
+      {mode==='return'?'Send to owner':'Confirm usage'}
+    </button>
+  </div>;
+}
+
+function PracticeSupplies(){
+  const [expanded,setExpanded]=useState(false);
+  const [report,setReport]=useState<SupplyLine[]>([]);
+  const items:SupplyOption[]=[
+    {id:'soap',name:'Guest soap',unit:'PC',precision:0,lot_required:true,lots:[{id:'demo',number:'Practice lot'}]},
+    {id:'tissue',name:'Tissue roll',unit:'PC',precision:0,lot_required:false,lots:[]},
+    {id:'wash',name:'Hand wash',unit:'mL',precision:2,lot_required:false,lots:[]},
+  ];
+  return <div className="hk-supplies">
+    <button type="button" className="btn secondary" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'Hide supplies':'Room supplies'}</button>
+    {expanded && <><strong>Practice only</strong>
+    <p>Use made-up amounts. Tap Confirm usage once. Practice does not change stock.</p>
+    {report.length?<div className="hk-usage-summary"><strong>Practice report confirmed</strong>
+      {report.map(l=><span key={l.item_id}>{items.find(i=>i.id===l.item_id)?.name} · {l.quantity} {l.unit}</span>)}
+      <button className="btn secondary" onClick={()=>setReport([])}>Practice again</button>
+    </div>:<UsageChecklist items={items} busy={false} onSave={setReport}/>}</>}
+  </div>;
+}
+
+function RoomSupplies({turnoverId}:{turnoverId:number}){
+  const [open,setOpen]=useState(false);
+  const [state,setState]=useState<SupplyState|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
   const [supplement,setSupplement]=useState(false);
   const [mode,setMode]=useState<'additional'|'return'>('additional');
-  const [reason,setReason]=useState('');
-  const [extra,setExtra]=useState<Record<string,string>>({});
-  const [lots,setLots]=useState<Record<string,string>>({}),[extraLots,setExtraLots]=useState<Record<string,string>>({});
-  const path = '/turnovers/' + turnoverId + '/supplies';
-  async function load() {
-    setBusy(true); setError('');
-    try {
-      const value = await call<SupplyState>(path);
-      setState(value);
-      setQuantities(Object.fromEntries(value.lines.map(line => [line.item_id, String(line.quantity)])));
-      setLots(Object.fromEntries(value.lines.map(line => [line.item_id,line.lot_id||""])));
-    } catch { setError('Room supplies are unavailable. Ask your lead for help.'); }
-    finally { setBusy(false); }
-  }
-  async function submit(approve: boolean) {
-    setBusy(true); setError('');
-    try {
-      const lines = Object.entries(quantities).filter(([,quantity]) => Number(quantity)>0).map(([item_id,quantity])=>({item_id,quantity,lot_id:lots[item_id]||null}));
-      await call(path+(approve?'/approve':''), {method:approve?'POST':'PUT', ...(approve?{}:{body:JSON.stringify({lines})})});
-      await load();
-    } catch(e) { setError(e instanceof Error?e.message:'Could not save supplies.'); }
+  const path='/turnovers/'+turnoverId+'/supplies';
+  async function load(){
+    setBusy(true);setError('');setState(null);setSupplement(false);
+    try {setState(await call<SupplyState>(path));}
+    catch {setError('Supplies unavailable. Reopen to check the report before entering anything else.');}
     finally {setBusy(false);}
   }
-  async function saveSupplement() {
-    if(!state)return;
+  async function post(endpoint:string,body?:object){
     setBusy(true);setError('');
     try {
-      const lines=Object.entries(extra).filter(([,quantity])=>Number(quantity)>0).map(([item_id,quantity])=>({item_id,quantity,lot_id:extraLots[item_id]||null}));
-      await call(path+'/supplement',{method:'POST',body:JSON.stringify({mode,reason,lines,expected_previous_revision:state.revisions.at(-1)?.revision||1})});
-      setSupplement(false);setExtra({});setExtraLots({});setReason('');await load();
-    } catch(e){setError(e instanceof Error?e.message:'Could not record supplemental supplies.');}
-    finally{setBusy(false);}
+      await call(path+endpoint,{method:'POST',body:body?JSON.stringify(body):undefined});
+      await load();
+    } catch(e){
+      const message=e instanceof Error?e.message:'Unable to verify the report.';
+      await load();
+      setError(message+' Check your report before you try again.');
+    } finally {setBusy(false);}
   }
-  async function approveSupplement(revision:number){
-    setBusy(true);setError('');
-    try{await call(path+'/supplement/'+revision+'/approve',{method:'POST'});await load();}
-    catch(e){setError(e instanceof Error?e.message:'Could not approve supplemental supplies.');}
-    finally{setBusy(false);}
+  function save(lines:SupplyLine[],reason:string){
+    if(!state)return;
+    const previous=state.revisions.at(-1)?.revision||1;
+    if(supplement&&mode==='return'){
+      void post('/supplement',{mode,reason,expected_previous_revision:previous,
+        lines:lines.map(({item_id,quantity,lot_id})=>({item_id,quantity,lot_id}))});
+    } else {
+      void post('/confirm',{lines,reason,revision:supplement?previous+1:1,configuration_revision:state.catalog.configuration_revision});
+    }
   }
-  const invalid=(values:Record<string,string>,selected:Record<string,string>)=>Object.entries(values).some(([id,v])=>v.trim()!==''&&(!Number.isFinite(Number(v))||Number(v)<0||(Number(v)>0&&state?.catalog.items.some(i=>i.id===id&&i.lot_required&&!selected[id]))));
+  const pending=state?.revisions.at(-1)||state;
+  const describe=(l:SupplyLine)=>{
+    const item=state?.catalog.items.find(i=>i.id===l.item_id);
+    return <p key={l.item_id}>{item?.name||l.item_id} · {l.quantity} {l.unit||item?.unit}
+      {l.lot_id?' · '+(item?.lots.find(x=>x.id===l.lot_id)?.number||l.lot_id):''}</p>;
+  };
   return <div className="hk-supplies">
-    <button type="button" className="btn secondary" aria-expanded={open} onClick={()=>{setOpen(!open);if(!open) void load();}}>{open?'Hide supplies':'Record supplies used'}</button>
+    <button type="button" className="btn secondary" disabled={busy} aria-expanded={open} onClick={()=>{setOpen(!open);if(!open) void load();}}>{open?'Hide supplies':'Room supplies'}</button>
     {open && <>
       {busy && <p role="status">Checking supplies…</p>}
       {error && <p role="alert">{error}</p>}
       {state && <>
-        <p><strong>{state.status}</strong> · {state.catalog.location}</p>
-        <p>Actual consumables only. Reusable towels and linen are separate.</p>
+        <strong>{state.catalog.location}</strong>
         {state.submitted_by_name && <p>Recorded by {state.submitted_by_name}</p>}
-        {state.status!=='Posted' && state.catalog.items.filter(item=>state.can_record || Number(quantities[item.id])>0).map(item=><label key={item.id} className="hk-supply-line">{item.name} ({item.unit})
-          <input aria-label={item.name+' ('+item.unit+')'} className="input" inputMode="decimal" type="number" min="0" step="any" value={quantities[item.id]||''} disabled={busy||!state.can_record} onChange={e=>setQuantities(v=>({...v,[item.id]:e.target.value}))}/>
-          {item.lot_required&&Number(quantities[item.id])>0&&<select className="input hk-lot-select" aria-label={item.name+' verified lot'} value={lots[item.id]||""} disabled={busy||!state.can_record} onChange={e=>setLots(v=>({...v,[item.id]:e.target.value}))}><option value="">Select actual lot</option>{item.lots.map(l=><option key={l.id} value={l.id}>{l.number}{l.expiry?' · '+l.expiry:''}</option>)}</select>}
-        </label>)}
-        {state.can_record && <button className="btn" disabled={busy||invalid(quantities,lots)||!Object.values(quantities).some(v=>Number(v)>0)} onClick={()=>void submit(false)}>Save for lead review</button>}
-        {state.can_approve && <button className="btn" disabled={busy} onClick={()=>void submit(true)}>{state.status==='Posting'?'Retry same approval':'Approve actual supplies used'}</button>}
-        {state.status==='Posted' && <div className="hk-usage-summary"><strong>Stock usage recorded.</strong><p>Net recorded usage</p>{Object.entries((state.revisions||[]).filter(r=>r.status==='Posted').reduce<Record<string,number>>((out,r)=>{for(const line of r.lines)out[line.item_id]=(out[line.item_id]||0)+(r.mode==='return'?-1:1)*Number(line.quantity);return out;},Object.fromEntries(state.lines.map(line=>[line.item_id,Number(line.quantity)])))).map(([id,total])=>{const item=state.catalog.items.find(x=>x.id===id);return <span key={id}>{item?.name||'Item'} · {Number(total.toFixed(4))} {item?.unit||''}</span>;})}</div>}
-        {state.revisions?.filter(r=>r.status!=='Posted').map(r=><section key={r.revision} className="hk-usage-pending"><strong>{r.mode==='return'?'Unused supplies to return':'Additional supplies used'} · {r.status}</strong><p>{r.reason}</p>{r.lines.map(line=><p key={line.item_id}>{state.catalog.items.find(x=>x.id===line.item_id)?.name||'Item'}: {line.quantity}</p>)}{state.supplement_can_approve&&r.revision===state.revisions.at(-1)?.revision&&<button className="btn" disabled={busy} onClick={()=>void approveSupplement(r.revision)}>{r.status==='Posting'?'Retry same review':'Approve actual amendment'}</button>}</section>)}
-        {state.can_supplement && !supplement && <button className="btn secondary" onClick={()=>setSupplement(true)}>Record additional use or return</button>}
+        {state.can_record && <UsageChecklist busy={busy} items={state.catalog.items} onSave={save}
+          initial={state.configuration_revision===state.catalog.configuration_revision?state.lines:[]}/>}
+        {!state.can_record && state.status!=='Posted' && <div><p>{state.status}</p>{state.lines.map(describe)}</div>}
+        {state.can_retry && pending && <button className="btn" disabled={busy} onClick={()=>void post('/confirm',{
+          lines:pending.lines,configuration_revision:pending.configuration_revision,revision:pending.revision,reason:pending.reason
+        })}>Try the same report again</button>}
+        {state.can_approve && <button className="btn" disabled={busy} onClick={()=>void post('/approve')}>Check and approve old draft</button>}
+        {state.status==='Posted' && <div className="hk-usage-summary" role="status">
+          <strong>Usage saved.</strong><p>Total used after returns</p>
+          {Object.entries(state.revisions.filter(r=>r.status==='Posted').reduce<Record<string,number>>((out,r)=>{
+            for(const l of r.lines)out[l.item_id]=(out[l.item_id]||0)+(r.mode==='return'?-1:1)*Number(l.quantity);
+            return out;
+          },Object.fromEntries(state.lines.map(l=>[l.item_id,Number(l.quantity)])))).map(([id,total])=>{
+            const item=state.catalog.items.find(x=>x.id===id);
+            return <span key={id}>{item?.name||id} · {Number(total.toFixed(4))} {item?.unit||''}</span>;
+          })}
+        </div>}
+        {state.revisions.filter(r=>r.status!=='Posted').map(r=><section key={r.revision} className="hk-usage-pending">
+          <strong>{r.mode==='return'?'Items to return':'Extra items used'} · {r.status==='Draft'?'Waiting for review':'Checking stock'}</strong>
+          <p>{r.submitted_by_name} · {r.reason}</p>{r.lines.map(describe)}
+          {state.supplement_can_approve&&r.revision===pending?.revision&&<button className="btn" disabled={busy}
+            onClick={()=>void post('/supplement/'+r.revision+'/approve')}>{r.mode==='return'?'Approve return':'Approve extra use'}</button>}
+        </section>)}
+        {state.can_supplement && !supplement && <button className="btn secondary" onClick={()=>{setSupplement(true);setMode('additional');}}>Add usage or return items</button>}
         {supplement && state.can_supplement && <>
-          <label>What happened?<select className="input" value={mode} onChange={e=>setMode(e.target.value as 'additional'|'return')}><option value="additional">Additional actual supplies used</option><option value="return">Unused supplies physically returned</option></select></label>
-          <label>Reason<input className="input" value={reason} onChange={e=>setReason(e.target.value)} placeholder="Example: extra clean after inspection" /></label>
-          {state.catalog.items.map(item=><label key={item.id} className="hk-supply-line">{item.name} ({item.unit})<input className="input" aria-label={'Additional '+item.name} inputMode="decimal" type="number" min="0" step="any" value={extra[item.id]||''} onChange={e=>setExtra(v=>({...v,[item.id]:e.target.value}))}/>{item.lot_required&&Number(extra[item.id])>0&&<select className="input hk-lot-select" aria-label={'Additional '+item.name+' verified lot'} value={extraLots[item.id]||''} onChange={e=>setExtraLots(v=>({...v,[item.id]:e.target.value}))}><option value="">Select actual lot</option>{item.lots.map(l=><option key={l.id} value={l.id}>{l.number}</option>)}</select>}</label>)}
-          <button className="btn" disabled={busy||reason.trim().length<5||invalid(extra,extraLots)||!Object.values(extra).some(v=>Number(v)>0)} onClick={()=>void saveSupplement()}>Save for {mode==='return'?'owner':'lead'} review</button>
+          <label>What happened?<select className="input" disabled={busy} value={mode} onChange={e=>setMode(e.target.value as 'additional'|'return')}>
+            <option value="additional">I used more</option><option value="return">I put unused items back</option>
+          </select></label>
+          <UsageChecklist key={mode} mode={mode} items={state.catalog.items} busy={busy} onSave={save}/>
           <button className="btn secondary" disabled={busy} onClick={()=>setSupplement(false)}>Cancel</button>
         </>}
-        {state.status==='Posted' && <details className="hk-usage-history"><summary>Usage history</summary><div className="hk-usage-history-body"><strong>Initial usage · Posted</strong>{state.lines.map(line=><p key={line.item_id}>{state.catalog.items.find(x=>x.id===line.item_id)?.name||'Item'}: {line.quantity}{line.lot_id?' · '+(state.catalog.items.find(x=>x.id===line.item_id)?.lots.find(l=>l.id===line.lot_id)?.number||'Verified lot'):''}</p>)}{state.revisions?.filter(r=>r.status==='Posted').map(r=><section key={r.revision} className="hk-history-entry"><strong>{r.mode==='return'?'Unused supplies returned':'Additional supplies used'} · Posted</strong><p>{r.reason}</p>{r.lines.map(line=><p key={line.item_id}>{state.catalog.items.find(x=>x.id===line.item_id)?.name||'Item'}: {line.quantity}{line.lot_id?' · '+(state.catalog.items.find(x=>x.id===line.item_id)?.lots.find(l=>l.id===line.lot_id)?.number||'Verified lot'):''}</p>)}</section>)}</div></details>}
+        {state.status==='Posted' && <details className="hk-usage-history"><summary>Past reports</summary>
+          <div className="hk-usage-history-body">
+            <strong>First report · {state.submitted_by_name}</strong>{state.lines.map(describe)}
+            {state.revisions.filter(r=>r.status==='Posted').map(r=><section key={r.revision} className="hk-history-entry">
+              <strong>{r.mode==='return'?'Items returned':'Extra items used'} · {r.submitted_by_name}</strong>
+              <p>{r.reason}</p>{r.lines.map(describe)}
+            </section>)}
+          </div></details>}
       </>}
     </>}
   </div>;

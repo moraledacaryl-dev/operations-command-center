@@ -25,3 +25,5 @@
 @media (max-width:475px) {.header {display:grid}}
 
 .pack {margin:.65rem 0;border:1px solid #ccdce2;border-radius:10px;padding:.75rem}.pack summary {cursor:pointer;font-weight:700;padding:.6rem 0}
+
+.panel>label,.panel form>label {display:grid;gap:.35rem;font-weight:650;margin:.75rem 0}.panel select,.panel>label>input:not([type=checkbox]) {font:inherit;min-height:44px;min-width:0;width:100%;border:1px solid #77979d;border-radius:9px;padding:.45rem;background:white;color:#152835}.panel label:has(input[type=checkbox]) {display:flex;align-items:center;gap:.55rem}.panel input[type=checkbox] {width:20px;height:20px;accent-color:#12665a}.panel .actions {margin:.65rem 0}
