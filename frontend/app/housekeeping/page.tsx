@@ -276,35 +276,36 @@ function UsageChecklist({items,initial=[],busy,onSave,mode='initial'}:{
     if(unit) totals.set(unit,(totals.get(unit)||0)+Math.round(Number(line.quantity)*10000));
   }
   return <div className="hk-supplies">
-    <p>{mode==='return'?'Select only unused items physically returned.':mode==='additional'?'Count only the extra items used since the last report.':'Check only what you used. Enter the total for each item.'}</p>
+    <p>{mode==='return'?'Check only items you put back in the store.':mode==='additional'?'Enter only what you used since your last report.':'What did you use? Check each item and enter how much you used.'}</p>
     {items.map(item=>{
       const line=lines.find(l=>l.item_id===item.id);
       return <div key={item.id} className="hk-supply-line">
         <label className="hk-choice"><input type="checkbox" checked={!!line} disabled={busy}
           onChange={()=>setLines(prev=>line?prev.filter(l=>l.item_id!==item.id):[...prev,{item_id:item.id,quantity:'',unit:item.unit}])}/>
           {item.name} · {item.unit}</label>
-        {line && <input className="input" disabled={busy} aria-label={item.name+' ('+item.unit+')'}
+        {line && <input className="input" placeholder={item.precision===0?"How many?":"How much?"} disabled={busy} aria-label={item.name+' ('+item.unit+')'}
           inputMode="decimal" value={line.quantity} onChange={e=>update(item.id,{quantity:e.target.value})}/>}
         {line && item.lot_required && <select className="input hk-lot-select" disabled={busy} aria-label={item.name+' verified lot'}
           value={line.lot_id||''} onChange={e=>update(item.id,{lot_id:e.target.value})}>
-          <option value="">Select actual lot</option>
+          <option value="">Choose the lot on the pack</option>
           {item.lots.map(l=><option key={l.id} value={l.id}>{l.number}{l.expiry?' · '+l.expiry:''}</option>)}
         </select>}
       </div>;
     })}
-    {mode!=='initial' && <label>Reason<input className="input" disabled={busy} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></label>}
+    {mode!=='initial' && <label>Reason<input aria-label="Reason" placeholder="Why? Use at least 5 letters." className="input" disabled={busy} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></label>}
     {valid?<div className="hk-usage-summary" aria-live="polite">
-      <strong>Review total · {Array.from(totals,([u,n])=>n/10000+' '+u).join(' / ')}</strong>
+      <strong>Total · {Array.from(totals,([u,n])=>n/10000+' '+u).join(' / ')}</strong>
       {lines.map(l=><span key={l.item_id}>{items.find(i=>i.id===l.item_id)?.name} · {l.quantity} {items.find(i=>i.id===l.item_id)?.unit}</span>)}
-    </div>:lines.length>0 && <p>Check each quantity and any required lot. Use whole numbers for pieces.</p>}
+    </div>:lines.length>0 && <p>Check the amount and lot. Count pieces in whole numbers.</p>}
     <button className="btn" type="button" disabled={busy||!valid||(mode!=='initial'&&reason.trim().length<5)}
       onClick={()=>onSave(lines.map(l=>({...l,unit:items.find(i=>i.id===l.item_id)?.unit})),reason)}>
-      {mode==='return'?'Save for owner review':'Confirm'}
+      {mode==='return'?'Send to owner':'Confirm usage'}
     </button>
   </div>;
 }
 
 function PracticeSupplies(){
+  const [expanded,setExpanded]=useState(false);
   const [report,setReport]=useState<SupplyLine[]>([]);
   const items:SupplyOption[]=[
     {id:'soap',name:'Guest soap',unit:'PC',precision:0,lot_required:true,lots:[{id:'demo',number:'Practice lot'}]},
@@ -312,12 +313,13 @@ function PracticeSupplies(){
     {id:'wash',name:'Hand wash',unit:'mL',precision:2,lot_required:false,lots:[]},
   ];
   return <div className="hk-supplies">
-    <strong>Practice only · Room supplies</strong>
-    <p>Use your own sample counts. Confirm once to finish the report. Practice never changes stock.</p>
+    <button type="button" className="btn secondary" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded?'Hide supplies':'Room supplies'}</button>
+    {expanded && <><strong>Practice only</strong>
+    <p>Use made-up amounts. Tap Confirm usage once. Practice does not change stock.</p>
     {report.length?<div className="hk-usage-summary"><strong>Practice report confirmed</strong>
       {report.map(l=><span key={l.item_id}>{items.find(i=>i.id===l.item_id)?.name} · {l.quantity} {l.unit}</span>)}
       <button className="btn secondary" onClick={()=>setReport([])}>Practice again</button>
-    </div>:<UsageChecklist items={items} busy={false} onSave={setReport}/>}
+    </div>:<UsageChecklist items={items} busy={false} onSave={setReport}/>}</>}
   </div>;
 }
 
@@ -343,7 +345,7 @@ function RoomSupplies({turnoverId}:{turnoverId:number}){
     } catch(e){
       const message=e instanceof Error?e.message:'Unable to verify the report.';
       await load();
-      setError(message+' Check the report before retrying.');
+      setError(message+' Check your report before you try again.');
     } finally {setBusy(false);}
   }
   function save(lines:SupplyLine[],reason:string){
@@ -363,7 +365,7 @@ function RoomSupplies({turnoverId}:{turnoverId:number}){
       {l.lot_id?' · '+(item?.lots.find(x=>x.id===l.lot_id)?.number||l.lot_id):''}</p>;
   };
   return <div className="hk-supplies">
-    <button type="button" className="btn secondary" disabled={busy} aria-expanded={open} onClick={()=>{setOpen(!open);if(!open) void load();}}>{open?'Hide supplies':'Record supplies used'}</button>
+    <button type="button" className="btn secondary" disabled={busy} aria-expanded={open} onClick={()=>{setOpen(!open);if(!open) void load();}}>{open?'Hide supplies':'Room supplies'}</button>
     {open && <>
       {busy && <p role="status">Checking supplies…</p>}
       {error && <p role="alert">{error}</p>}
@@ -375,10 +377,10 @@ function RoomSupplies({turnoverId}:{turnoverId:number}){
         {!state.can_record && state.status!=='Posted' && <div><p>{state.status}</p>{state.lines.map(describe)}</div>}
         {state.can_retry && pending && <button className="btn" disabled={busy} onClick={()=>void post('/confirm',{
           lines:pending.lines,configuration_revision:pending.configuration_revision,revision:pending.revision,reason:pending.reason
-        })}>Retry same report</button>}
-        {state.can_approve && <button className="btn" disabled={busy} onClick={()=>void post('/approve')}>Review and approve existing draft</button>}
+        })}>Try the same report again</button>}
+        {state.can_approve && <button className="btn" disabled={busy} onClick={()=>void post('/approve')}>Check and approve old draft</button>}
         {state.status==='Posted' && <div className="hk-usage-summary" role="status">
-          <strong>Stock usage recorded.</strong><p>Net recorded usage</p>
+          <strong>Usage saved.</strong><p>Total used after returns</p>
           {Object.entries(state.revisions.filter(r=>r.status==='Posted').reduce<Record<string,number>>((out,r)=>{
             for(const l of r.lines)out[l.item_id]=(out[l.item_id]||0)+(r.mode==='return'?-1:1)*Number(l.quantity);
             return out;
@@ -388,24 +390,24 @@ function RoomSupplies({turnoverId}:{turnoverId:number}){
           })}
         </div>}
         {state.revisions.filter(r=>r.status!=='Posted').map(r=><section key={r.revision} className="hk-usage-pending">
-          <strong>{r.mode==='return'?'Unused supplies to return':'Additional supplies used'} · {r.status}</strong>
+          <strong>{r.mode==='return'?'Items to return':'Extra items used'} · {r.status==='Draft'?'Waiting for review':'Checking stock'}</strong>
           <p>{r.submitted_by_name} · {r.reason}</p>{r.lines.map(describe)}
           {state.supplement_can_approve&&r.revision===pending?.revision&&<button className="btn" disabled={busy}
-            onClick={()=>void post('/supplement/'+r.revision+'/approve')}>Approve actual amendment</button>}
+            onClick={()=>void post('/supplement/'+r.revision+'/approve')}>{r.mode==='return'?'Approve return':'Approve extra use'}</button>}
         </section>)}
-        {state.can_supplement && !supplement && <button className="btn secondary" onClick={()=>{setSupplement(true);setMode('additional');}}>Record additional use or return</button>}
+        {state.can_supplement && !supplement && <button className="btn secondary" onClick={()=>{setSupplement(true);setMode('additional');}}>Add usage or return items</button>}
         {supplement && state.can_supplement && <>
           <label>What happened?<select className="input" disabled={busy} value={mode} onChange={e=>setMode(e.target.value as 'additional'|'return')}>
-            <option value="additional">Additional actual supplies used</option><option value="return">Unused supplies physically returned</option>
+            <option value="additional">I used more</option><option value="return">I put unused items back</option>
           </select></label>
           <UsageChecklist key={mode} mode={mode} items={state.catalog.items} busy={busy} onSave={save}/>
           <button className="btn secondary" disabled={busy} onClick={()=>setSupplement(false)}>Cancel</button>
         </>}
-        {state.status==='Posted' && <details className="hk-usage-history"><summary>Usage history</summary>
+        {state.status==='Posted' && <details className="hk-usage-history"><summary>Past reports</summary>
           <div className="hk-usage-history-body">
-            <strong>Initial usage · {state.submitted_by_name}</strong>{state.lines.map(describe)}
+            <strong>First report · {state.submitted_by_name}</strong>{state.lines.map(describe)}
             {state.revisions.filter(r=>r.status==='Posted').map(r=><section key={r.revision} className="hk-history-entry">
-              <strong>{r.mode==='return'?'Unused supplies returned':'Additional supplies used'} · {r.submitted_by_name}</strong>
+              <strong>{r.mode==='return'?'Items returned':'Extra items used'} · {r.submitted_by_name}</strong>
               <p>{r.reason}</p>{r.lines.map(describe)}
             </section>)}
           </div></details>}
