@@ -3,6 +3,13 @@ import { createHash } from 'node:crypto';
 
 type Question = [string,string,string,string];
 const byLesson: Record<string,Question[]> = {
+ 'staff:1':[
+ ['You need more soap. Do you enter the price or approve a purchase?','No. Select your assigned store, item and quantity; send the request.','Yes, make a purchase order yourself.','Yes, enter a guessed unit price.'],
+ ['Does Send request add supplies to stock?','No. A manager checks the request first; receiving actual stock is separate.','Yes, stock increases immediately.','Yes, if you also typed a note.']],
+ 'owner:4':[
+ ['A staff member requests soap for Housekeeping. Does approving create a receipt or payment?','No; review the need, store and quantities. Ordering, receiving and payment are separate.','Yes; approve to add stock now.','Yes; approve to pay automatically.'],
+ ['A staff member’s Inventory account cannot open Request stock. What do you do?','Verify the named Inventory permission and assigned store; Operations login alone is not enough.','Share the owner login.','Tell them to enter a price in Operations.']],
+
  'counter:0':[
    ['A shelf has not been checked yet. What should you enter?','Leave its count blank until physically checked.','Enter zero so the list is complete.','Copy yesterday’s balance.'],
    ['You confirmed the carton shelf is empty. How do you record this?','Enter zero with the actual checked evidence.','Leave it blank.','Enter one carton just in case.']],
