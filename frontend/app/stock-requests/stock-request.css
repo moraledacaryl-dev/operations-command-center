@@ -1,0 +1,8 @@
+/* Only this short stock request form: comfortable tablet targets, no global overrides. */
+#operations-app-root .stock-request-desk{width:100%;max-width:1040px;min-width:0;}
+#operations-app-root .stock-request-desk .card{min-width:0;max-width:100%;box-sizing:border-box;}
+#operations-app-root .stock-request-desk form label{display:grid;gap:6px;min-width:0;font-size:14px;font-weight:650;}
+#operations-app-root .stock-request-desk form :is(input,select,textarea){width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:48px!important;padding:10px 12px!important;font-size:14px!important;}
+#operations-app-root .stock-request-desk form textarea{min-height:76px!important;resize:vertical;}
+#operations-app-root .stock-request-desk form button.btn{min-height:48px!important;font-size:14px!important;}
+#operations-app-root .stock-request-desk p{overflow-wrap:anywhere;}

@@ -114,13 +114,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [signingOut, setSigningOut] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [canReceive,setCanReceive]=useState(false);
+  const [canRequestStock,setCanRequestStock]=useState(false);
+  useEffect(()=>{if(!user?.id||isNaN(Number(user.id))){setCanRequestStock(false);return;}let stale=false;const refresh=()=>api.stockRequestAccess().then(x=>{if(!stale)setCanRequestStock(x.enabled)}).catch(()=>{if(!stale)setCanRequestStock(false)});void refresh();window.addEventListener('focus',refresh);return()=>{stale=true;window.removeEventListener('focus',refresh)}},[user?.id,path]);
   useEffect(()=>{if(!user?.id||isNaN(Number(user.id))){setCanReceive(false);return;}let stale=false;const refresh=()=>api.deliveryGrant().then(()=>{if(!stale)setCanReceive(true)}).catch(()=>{if(!stale)setCanReceive(false)});void refresh();window.addEventListener('focus',refresh);return()=>{stale=true;window.removeEventListener('focus',refresh);};},[user?.id,path]);
   useEffect(() => { try { setCompact(localStorage.getItem('ops-sidebar-compact') === 'true'); } catch { /* Storage is optional. */ } }, []);
   const isLogin = path === '/login' || path === '/change-password';
   const trainingMode = process.env.NEXT_PUBLIC_TRAINING_MODE === 'true';
   const receptionNav: NavItem[] = canReceive ? [{href:'/expected-deliveries',label:'Expected deliveries',icon:'check'}] : [];
-  const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), ...homeItems.slice(0,2), ...receptionNav, ...homeItems.slice(2)];
-  const isKnownRoute = ['/', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
+  const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), ...homeItems.slice(0,2), ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2)];
+  const isKnownRoute = ['/', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/stock-requests', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
 
   useEffect(() => {
     const stored = getStoredUser();
