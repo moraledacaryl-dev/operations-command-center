@@ -192,14 +192,14 @@ export default function Workspace({challenge, onExit, onPassed}: {challenge?: Pr
       </>}
       {(station === 'Prep log' || station === 'Kitchen reference') && <>
         <h2>{station==='Kitchen reference'?'Kitchen reference':'Batch Prep'}</h2><p>Choose a practice recipe. Previewing saves nothing.</p>
-        <label>Recipe<select value={recipeIndex} disabled={recording} onChange={e=>selectRecipe(+e.target.value)}>{practiceRecipes.map((r,i)=><option key={r.name} value={i}>{r.name}</option>)}</select></label>
+        <label>Recipe<select aria-label="Recipe" value={recipeIndex} disabled={recording} onChange={e=>selectRecipe(+e.target.value)}>{practiceRecipes.map((r,i)=><option key={r.name} value={i}>{r.name}</option>)}</select></label>
         {!recording ? <>
         <div className={styles.actions} aria-label="Scale recipe">
           {(['multiplier','servings','ingredient'] as const).map(m=><button key={m} type="button" aria-pressed={scaleMode===m} className={scaleMode===m?'':styles.secondary} onClick={()=>setScaleMode(m)}>{m==='multiplier'?'Multiplier':m==='servings'?'Servings':'Ingredient'}</button>)}
         </div>
         {scaleMode==='multiplier'?<label>Batch size (×)<input type="number" min="0.001" max="100" step="any" value={scale} onChange={e=>setScale(e.target.value)}/></label>:scaleMode==='servings'?<label>Servings to make<input type="number" min="0.001" max="600" step="any" value={targetServings} onChange={e=>setTargetServings(e.target.value)}/></label>:<>
-          <label>Scale by ingredient<select value={anchor} onChange={e=>{const i=+e.target.value;setAnchor(i);setAnchorAmount(String(recipe.rows[i].qty));setUnit(recipe.rows[i].unit);}}>{recipe.rows.map((row,i)=><option key={row.name} value={i}>{row.name}</option>)}</select></label>
-          <div className={styles.fields}><label>Amount on hand<input type="number" min="0.000001" max="999999" step="any" value={anchorAmount} onChange={e=>setAnchorAmount(e.target.value)}/></label><label>Unit<select value={unit} onChange={e=>setUnit(e.target.value)}>{units.map(u=><option key={u}>{u}</option>)}</select></label></div>
+          <label>Scale by ingredient<select aria-label="Scale by ingredient" value={anchor} onChange={e=>{const i=+e.target.value;setAnchor(i);setAnchorAmount(String(recipe.rows[i].qty));setUnit(recipe.rows[i].unit);}}>{recipe.rows.map((row,i)=><option key={row.name} value={i}>{row.name}</option>)}</select></label>
+          <div className={styles.fields}><label>Amount on hand<input type="number" min="0.000001" max="999999" step="any" value={anchorAmount} onChange={e=>setAnchorAmount(e.target.value)}/></label><label>Unit<select aria-label="Unit" value={unit} onChange={e=>setUnit(e.target.value)}>{units.map(u=><option key={u}>{u}</option>)}</select></label></div>
         </>}
         {validScale?<><p>Estimated servings: {pretty(+round(recipe.servings*factor))}</p><dl className={styles.stock}>{recipe.rows.map(row=><div key={row.name}><dt>{row.name}</dt><dd>{pretty(+round(row.qty*factor))} {row.unit}</dd></div>)}</dl></>:<p>Enter a valid amount.</p>}
         <button type="button" disabled={!validScale} onClick={beginBatch}>Record Batch Prep</button>
