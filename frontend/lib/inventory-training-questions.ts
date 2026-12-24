@@ -5,10 +5,11 @@ type Question = [string,string,string,string];
 const byLesson: Record<string,Question[]> = {
  'staff:1':[
  ['You need more soap. Do you enter the price or approve a purchase?','No. Select your assigned store, item and quantity; send the request.','Yes, make a purchase order yourself.','Yes, enter a guessed unit price.'],
+ ['Can you choose an item tagged only to another team?','No. Choose your team’s approved items, including shared supplies. If missing, ask the manager.','Yes, enter a different item name.','Yes, borrow the Reception account.'],
  ['Does Send request add supplies to stock?','No. A manager checks the request first; receiving actual stock is separate.','Yes, stock increases immediately.','Yes, if you also typed a note.']],
  'owner:4':[
  ['A staff member requests soap for Housekeeping. Does approving create a receipt or payment?','No; review the need, store and quantities. Ordering, receiving and payment are separate.','Yes; approve to add stock now.','Yes; approve to pay automatically.'],
- ['A staff member’s Inventory account cannot open Request stock. What do you do?','Verify the named Inventory permission and assigned store; Operations login alone is not enough.','Share the owner login.','Tell them to enter a price in Operations.']],
+ ['A staff member’s Inventory account cannot open Request stock. What do you do?','Verify the named Inventory permission, team and assigned store. Operations login alone is not enough.','Share the owner login.','Tell them to enter a price in Operations.']],
 
  'counter:0':[
    ['A shelf has not been checked yet. What should you enter?','Leave its count blank until physically checked.','Enter zero so the list is complete.','Copy yesterday’s balance.'],
@@ -43,6 +44,9 @@ const byLesson: Record<string,Question[]> = {
  'reception:1':[
  ['What amount do you report for COD?','The amount actually paid, within authorization.','The authorized amount even if less was paid.','An estimated future payment.'],
  ['Payment differs from authorization. What is safe?','Record evidence and explain the discrepancy for review.','Report full amount without evidence.','Create a second payment report.']],
+ 'reception:2':[
+ ['Which items can Reception request?','Approved supplies at their assigned store, for any team.','Any unapproved item or invented item.','Only housekeeping items.'],
+ ['A needed item is missing. What do you do?','Ask the manager to add or classify it.','Invent a name and price.','Use a stock count to add it.']],
  'staff:0':[
  ['A staff purchase has not yet been paid. What do you report?','Unpaid, actual total, actual supplier and evidence.','Paid because a receipt exists.','Owner-ordered delivery.'],
  ['Does submission post cash or stock?','No, it awaits owner review.','Yes, both immediately.','Stock immediately, cash later.']],

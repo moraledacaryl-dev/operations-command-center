@@ -161,3 +161,40 @@ test('Named stock request and independent owner review use sample records only',
   await expect(page.getByText('Sample request reviewed.',{exact:false})).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+test('stock request practice shows scoped sample supplies and never writes live data', async ({page})=>{
+  const writes: string[]=[];
+  await page.addInitScript(()=>{
+    localStorage.setItem('cc_user',JSON.stringify({id:7111,name:'Fictional Inventory trainee',email:'counter@training.invalid',role:'staff',is_active:true,departments:[{id:41,name:'Housekeeping',is_primary:true}],primary_department_id:41,capabilities:{}}));
+    localStorage.setItem('cc_department_id','41');
+  });
+  await page.route('**/api/**', async route=>{
+    if(route.request().method()!=='GET')writes.push(route.request().method());
+    await route.fulfill({json:{items:[],counts:{},unread_count:0}});
+  });
+  await page.goto('/training/inventory-practice');
+  await page.getByLabel('Choose your assigned role').selectOption('staff');
+  await page.getByLabel('Choose lesson').selectOption('1');
+  await page.getByRole('button',{name:'Start trainer-led sample practice'}).click();
+  await page.getByRole('button',{name:'Request stock',exact:true}).click();
+  await expect(page.getByLabel('Item').locator('option')).toHaveText(['Select','Sample soap · pcs','Sample tissue · pcs']);
+  await page.getByLabel('Store').selectOption('Housekeeping Store');
+  await page.getByLabel('Item').selectOption('Sample soap · pcs');
+  await page.getByLabel('Quantity (pcs)').fill('5');
+  await page.getByRole('button',{name:'Send request'}).click();
+  await page.getByRole('button',{name:'Check saved sample work'}).click();
+  await expect(page.getByText('Sample request sent. Your manager will check it.',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Return to lesson'}).click();
+  await page.getByLabel('Choose your assigned role').selectOption('reception');
+  await page.getByLabel('Choose lesson').selectOption('2');
+  await page.getByRole('button',{name:'Start trainer-led sample practice'}).click();
+  await page.getByRole('button',{name:'Request stock',exact:true}).click();
+  await expect(page.getByLabel('Item').locator('option')).toHaveText(['Select','Sample soap · pcs','Sample flour · g','Sample tissue · pcs']);
+  await page.getByLabel('Store').selectOption('Central Store');
+  await page.getByLabel('Item').selectOption('Sample flour · g');
+  await page.getByLabel('Quantity (g)').fill('500');
+  await page.getByRole('button',{name:'Send request'}).click();
+  await page.getByRole('button',{name:'Check saved sample work'}).click();
+  await expect(page.getByText('Sample request sent. Your manager will check it.',{exact:false})).toBeVisible();
+  expect(writes).toEqual([]);
+});
