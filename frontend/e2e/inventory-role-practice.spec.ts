@@ -77,12 +77,37 @@ for (const [orientation, viewport] of [['portrait',{width:768,height:1024}],['la
     await expect(page.getByText('5,000 mL',{exact:true})).toBeVisible();
     await expect(page.getByRole('button',{name:'Record sample receipt'})).toBeDisabled();
 
-    await page.getByRole('button',{name:'Prep log',exact:true}).click();
-    await page.getByLabel('Actual cream used (mL)',{exact:true}).fill('585');
-    await page.getByLabel('Usable portions packed',{exact:true}).fill('11');
+    await page.getByRole('button',{name:'Kitchen reference',exact:true}).click();
+    await page.getByRole('button',{name:'Ingredient',exact:true}).click();
+    await page.getByLabel('Scale by ingredient').selectOption('0');
+    await page.getByLabel('Amount on hand').fill('2');
+    await page.getByLabel('Unit',{exact:true}).selectOption('L');
+    await expect(page.getByText('Estimated servings: 20',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Record Batch Prep'}).click();
+    await expect(page.getByLabel('Actual flour used (g)')).toHaveValue('1000');
+    await page.getByLabel('Keep proportions').uncheck();
+    await page.getByLabel('Actual salt used (g)').fill('34');
+    await expect(page.getByLabel('Actual cream used (mL)')).toHaveValue('2000');
+    await page.getByLabel('Batch label on the packs').fill('DEMO-PREP-21');
+    await page.getByLabel('Usable portions packed',{exact:true}).fill('19');
     await page.getByRole('button',{name:'Save actual prep'}).click();
-    await expect(page.getByText('585 mL cream used · 11 usable portions',{exact:true})).toBeVisible();
+    await expect(page.getByText('Actual prep draft saved',{exact:true})).toBeVisible();
+    await expect(page.getByText(/DEMO-PREP-21.*34 g Salt.*19 usable portions/)).toBeVisible();
     await expect(page.getByText('5,000 mL',{exact:true})).toBeVisible();
+
+    await page.getByRole('button',{name:'Batch Prep',exact:true}).click();
+    await page.getByRole('button',{name:'Servings',exact:true}).click();
+    await page.getByLabel('Servings to make').fill('4');
+    await page.getByRole('button',{name:'Record Batch Prep'}).click();
+    await expect(page.getByLabel('Actual cream used (mL)')).toHaveValue('400');
+    await page.getByLabel('Actual flour used (g)').fill('300');
+    await expect(page.getByLabel('Actual cream used (mL)')).toHaveValue('600');
+    await page.getByLabel('Batch label on the packs').fill('DEMO-PREP-21');
+    await page.getByLabel('Usable portions packed').fill('6');
+    await page.getByRole('button',{name:'Save actual prep'}).click();
+    await expect(page.getByText('This batch already has a report. Check Practice activity.')).toBeVisible();
+    await expect(page.getByText('Actual prep draft saved',{exact:true})).toHaveCount(1);
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
 
     await page.getByRole('button',{name:'Reset practice',exact:true}).click();
     await page.getByRole('button',{name:'Keep practicing',exact:true}).click();

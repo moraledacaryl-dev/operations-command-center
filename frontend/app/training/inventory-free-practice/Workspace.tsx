@@ -26,8 +26,16 @@ const practiceRecipes = [
 const timeNow = () => new Date(Date.now()+8*3600000).toISOString().slice(0,16);
 
 
-export default function Workspace() {
-  const [station, setStation] = useState<Station>('Counting');
+const independentCases = {
+  'counter:0': { station: 'Counting', prompt: 'You checked eggs and found none. Flour and cream have not been checked. Save the observation as a draft; do not submit an incomplete count.' },
+  'counter:1': { station: 'Counting', prompt: 'Count 9 eggs, 860 g flour, and 2 sealed 500 mL cream cartons plus 150 mL measured in opened cartons. Save and submit the complete count.' },
+  'receiver:0': { station: 'Receiving', prompt: 'Six cartons were ordered. You accepted 3, rejected 2 as damaged, and one was missing. Record this delivery and verify the sample stock.' },
+  'cook:0': { station: 'Prep log', prompt: 'Make a sample sauce batch using 2,000 mL cream, 1,000 g flour and 34 g salt. Keep cream and flour unchanged from the scaled plan, record 19 packed portions with label DEMO-PREP-21, and verify the record.' },
+} as const;
+export type PracticeCase = keyof typeof independentCases;
+export default function Workspace({challenge, onExit, onPassed}: {challenge?: PracticeCase; onExit?: () => void; onPassed?: () => void} = {}) {
+  const scenario = challenge ? independentCases[challenge] : undefined;
+  const [station, setStation] = useState<Station>(scenario?.station ?? 'Counting');
   const [counts, setCounts] = useState(BLANK_COUNTS);
   const [saved, setSaved] = useState<Record<Item, string> | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -81,6 +89,17 @@ export default function Workspace() {
   const [log, setLog] = useState<Entry[]>([]);
   const [message, setMessage] = useState('');
   const [resetOpen, setResetOpen] = useState(false);
+  const [evidence,setEvidence]=useState<{recipeIndex:number; amounts:number[]; portions:number; label:string}|null>(null);
+  const [feedback,setFeedback] = useState('');
+  function checkEvidence(){
+    let passed=false;
+    if(challenge==='counter:0') passed=!!saved && saved.eggs==='0' && saved.flour==='' && saved.cream==='' && !submitted && !dirtyCounts;
+    if(challenge==='counter:1') passed=!!saved && Number(saved.eggs)===9 && Number(saved.flour)===860 && Number(saved.cream)===1150 && submitted && !dirtyCounts;
+    if(challenge==='receiver:0') passed=received===3 && rejectedQty===2 && log.filter(entry=>entry.title==='Sample delivery recorded').length===1;
+    if(challenge==='cook:0') passed=evidence?.recipeIndex===0 && evidence.amounts[0]===2000 && evidence.amounts[1]===1000 && evidence.amounts[2]===34 && evidence.portions===19 && evidence.label==='DEMO-PREP-21' && log.length===1;
+    if(passed) onPassed?.();
+    setFeedback(passed?'Sample exercise passed. Show the saved result to your trainer before live work. (This result is not a saved staff grade.)':'The saved sample result does not match the task yet. Recheck actual facts and retry, or reset the sample to begin again.');
+  }
   const dirtyCounts = saved === null || items.some(item => counts[item.id] !== saved[item.id]);
   const countReady = items.every(item => quantity(counts[item.id]) !== null);
   const countDraftValid = items.every(item => counts[item.id] === '' || quantity(counts[item.id]) !== null);
@@ -97,20 +116,20 @@ export default function Workspace() {
     setLog(previous => [{ id: (previous[0]?.id ?? 0) + 1, title, detail }, ...previous].slice(0, 60));
   }
   function reset() {
-    setRecipeIndex(0);setScaleMode('multiplier');setScale('1');setTargetServings('6');setAnchor(0);setAnchorAmount('600');setUnit('mL');setLinked(true);setRecording(false);setActualAmounts([]);setEstimate(null);setBatchLabel('');setRecordedLabels([]);setStation('Counting'); setCounts(BLANK_COUNTS); setSaved(null); setSubmitted(false);
+    setRecipeIndex(0);setScaleMode('multiplier');setScale('1');setTargetServings('6');setAnchor(0);setAnchorAmount('600');setUnit('mL');setLinked(true);setRecording(false);setActualAmounts([]);setEstimate(null);setBatchLabel('');setRecordedLabels([]);setStation(scenario?.station ?? 'Counting');setEvidence(null);setFeedback(''); setCounts(BLANK_COUNTS); setSaved(null); setSubmitted(false);
     setSealed(''); setOpened(''); setAccepted(''); setRejected(''); setReceived(null); setPortions('');
     setLog([]); setResetOpen(false); setMessage('Practice reset. Your lessons were not changed.');
   }
 
   return <main className={styles.workspace}>
-    <nav className={styles.links} aria-label="Inventory training">
+    {!scenario && <nav className={styles.links} aria-label="Inventory training">
       <Link href="/training">Operations training</Link>
       <Link href="/training/inventory-practice">Inventory lessons</Link>
       <span aria-current="page">Free Practice</span>
-    </nav>
+    </nav>}
     <header className={styles.header}>
-      <div><p className={styles.kicker}>INVENTORY TRAINING · SAMPLE DATA ONLY</p><h1>Inventory Free Practice</h1>
-      <p>Explore in any order. This simulator is not live Inventory. Nothing is graded or sent to the resort. Reloading or leaving starts a fresh workspace.</p></div>
+      <div><p className={styles.kicker}>INVENTORY TRAINING · SAMPLE DATA ONLY</p><h1>{scenario ? 'Independent Inventory exercise' : 'Inventory Free Practice'}</h1>
+      <p>{scenario ? scenario.prompt : 'Explore in any order. This simulator is not live Inventory. Nothing is graded or sent to the resort. Reloading or leaving starts a fresh workspace.'}</p>{scenario && <p>The video and questions are closed. Use the saved sample actions, then check your result. Nothing is sent to live Inventory.</p>}</div>
       <button type="button" className={styles.secondary} onClick={() => setResetOpen(true)}>Reset practice</button>
     </header>
     {resetOpen && <section className={styles.confirm} aria-labelledby="reset-title">
@@ -118,21 +137,21 @@ export default function Workspace() {
       <div className={styles.actions}><button type="button" onClick={reset}>Reset sample data</button>
       <button type="button" className={styles.secondary} onClick={() => setResetOpen(false)}>Keep practicing</button></div>
     </section>}
-    <nav className={styles.stations} aria-label="Choose a workflow">
+    {!scenario && <nav className={styles.stations} aria-label="Choose a workflow">
       {stations.map(option => <button type="button" key={option} aria-pressed={station === option}
         onClick={() => { setStation(option); setMessage(''); }}>{option === 'Prep log' ? 'Batch Prep' : option}</button>)}
-    </nav>
+    </nav>}
     <div className={styles.layout}>
       <section className={styles.panel} aria-label={station}>
       {station === 'Counting' && <>
-        <h2>Stocktake desk</h2><p>Sample Kitchen · COUNT-DEMO-01. Enter zero only for an item you checked and found empty. Leave unchecked items blank.</p>
+        <h2>Stocktake desk</h2><p>Sample Kitchen · COUNT-DEMO-01.{!scenario && " Enter zero only for an item you checked and found empty. Leave unchecked items blank."}</p>
         <form onSubmit={event => { event.preventDefault(); if (!countDraftValid || submitted || !dirtyCounts) return; setSaved({ ...counts }); setMessage('Sample count draft saved.'); }}>
           <div className={styles.fields}>{items.map(item => <label key={item.id}>{item.name} ({item.unit})
             <input type="number" min="0" max="999999" step={item.step} inputMode="numeric" disabled={submitted}
               value={counts[item.id]} onChange={event => setCounts({ ...counts, [item.id]: event.target.value })} />
           </label>)}</div>
           {!submitted && <details className={styles.pack}><summary>Count cream cartons and opened stock</summary>
-            <p>Each sealed carton is 500 mL. Enter the measured amount remaining in all opened cartons, not their label volume.</p>
+            {!scenario && <p>Each sealed carton is 500 mL. Enter the measured amount remaining in all opened cartons, not their label volume.</p>}
             <div className={styles.fields}>
               <label>Sealed 500 mL cartons<input type="number" min="0" step="1" inputMode="numeric" value={sealed} onChange={event => setSealed(event.target.value)} /></label>
               <label>Measured opened amount (mL)<input type="number" min="0" step="1" inputMode="numeric" value={opened} onChange={event => setOpened(event.target.value)} /></label>
@@ -156,7 +175,7 @@ export default function Workspace() {
         </form>
       </>}
       {station === 'Receiving' && <>
-        <h2>Receive a delivery</h2><p>Sample PO-DEMO-17 · six 500 mL cartons of all-purpose cream. Count accepted and rejected cartons separately. Missing cartons are not received.</p>
+        <h2>Receive a delivery</h2><p>Sample PO-DEMO-17 · six 500 mL cartons of all-purpose cream.{!scenario && " Count accepted and rejected cartons separately. Missing cartons are not received."}</p>
         <form onSubmit={event => { event.preventDefault(); if (!receiptReady || received !== null) return;
           const good = acceptedQty ?? 0, damaged = rejectedQty ?? 0;
           setReceived(good); addEntry('Sample delivery recorded', [good + ' accepted', damaged + ' rejected', (6 - good - damaged) + ' missing'].join(' · '));
@@ -186,7 +205,7 @@ export default function Workspace() {
         <button type="button" disabled={!validScale} onClick={beginBatch}>Record Batch Prep</button>
         </>:<form onSubmit={event=>{event.preventDefault();if(!canRecord)return;const label=batchLabel.trim().toUpperCase();if(recordedLabels.includes(label)){setMessage('This batch already has a report. Check Practice activity.');return;}
           addEntry('Actual prep draft saved',label+' · '+recipe.name+' · '+recipe.rows.map((r,i)=>pretty(+actualAmounts[i])+' '+r.unit+' '+r.name).join(' · ')+' · '+portions+' usable portions · '+preparedAt+' Manila'+(notes.trim()?' · '+notes.trim():''));
-          setRecordedLabels(list=>[...list,label]);setRecording(false);setMessage('Batch saved once. Stock stays the same.');}}>
+          setEvidence({recipeIndex,amounts:actualAmounts.map(Number),portions:Number(portions),label});setRecordedLabels(list=>[...list,label]);setRecording(false);setMessage('Batch saved once. Stock stays the same.');}}>
           <p>Estimated servings: {estimate===null?'Unknown':pretty(+round(estimate))}. Enter what you actually made.</p>
           <label><input type="checkbox" checked={linked} onChange={e=>{setLinked(e.target.checked);if(e.target.checked)setActualAmounts(recipe.rows.map(r=>round(r.qty*referenceFactor)));}}/> Keep proportions</label>
           <p>Turn this off to change just one amount.</p>
@@ -210,5 +229,6 @@ export default function Workspace() {
           <li key={entry.id}><strong>{entry.title}</strong><p>{entry.detail}</p></li>)}</ol>}
       </aside>
     </div>
+    {scenario && <section className={styles.panel}><button type="button" onClick={checkEvidence}>Check saved sample work</button><p role="status">{feedback}</p><button type="button" className={styles.secondary} onClick={onExit}>Return to lesson</button></section>}
   </main>;
 }

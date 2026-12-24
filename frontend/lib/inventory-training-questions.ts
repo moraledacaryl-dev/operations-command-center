@@ -19,7 +19,7 @@ const byLesson: Record<string,Question[]> = {
    ['The screen loses connection after submitting delivery confirmation. What next?','Look for the existing receipt reference before retrying.','Create a replacement receipt immediately.','Record all goods a second time to be certain.'],
    ['A delivery includes a missing item. Which amount enters stock?','Only verified accepted quantity.','The total ordered quantity.','The delivered and missing amounts together.']],
  'cook:0':[
-   ['Actual yield differs from the recipe estimate. What do you record?','Measured ingredient consumption and actual usable servings.','Only the estimated servings.','The larger amount so the stock looks better.'],
+   ['You used less salt than the recipe plan, but all other amounts stayed the same. What do you do?','Turn off Keep proportions, edit salt and enter actual servings.','Change the entire recipe automatically.','Enter only the planned servings.'],
    ['Does saving a non-posting sample prep draft deduct inventory?','No; a reviewed posting decision is a separate step.','Yes, and duplicate drafts are harmless.','Only if the estimate was exactly right.']],
  'cook:1':[
    ['Your manager returns a prep draft to correct a mistake. What comes first?','Reopen the existing draft and check the source evidence.','Create another duplicate prep log.','Delete the rejected log and hide the correction history.'],
@@ -41,13 +41,13 @@ const byLesson: Record<string,Question[]> = {
  ['Does submission post cash or stock?','No, it awaits owner review.','Yes, both immediately.','Stock immediately, cash later.']],
  'housekeeping:0':[
  ['What belongs in room supplies usage?','Actual consumables used and required verified lot.','All reusable towels and linen.','Estimated standard room supplies.'],
- ['What happens when a cleaner saves usage?','Independent lead review is required before stock posting.','It immediately deducts inventory.','It pays the supplier.']],
+ ['What happens when the cleaner confirms the supplies used?','The report records actual usage and updates stock once.','Wait for routine lead approval.','The supplier is paid.']],
  'housekeeping:1':[
  ['An unused item is physically returned after approval. What do you do?','Record a return amendment with evidence for review.','Edit the original posted record.','Ignore the returned quantity.'],
- ['Does a saved amendment change stock immediately?','No, approval must confirm the actual amendment.','Yes, regardless of review.','Only if the cleaner is finished.']],
+ ['Does a return report change stock before the owner approves?','No, the owner reviews the actual return.','Yes, every time.','Only if the cleaner is finished.']],
  'lead:0':[
- ['Can a cleaner approve their own consumption record?','No, the authorized independent lead reviews actual facts.','Yes, any staff member can approve.','Yes, because the room is clean.'],
- ['An approval result is uncertain. What next?','Check/retry the same approval rather than create another usage.','Post another record.','Increase the quantity.']],
+ ['The cleaner has already confirmed supplies used. What should the lead do?','Inspect the room and check the report; do not record usage twice.','Approve and deduct the same supplies again.','Enter estimated quantities.'],
+ ['If the usage report looks wrong, what should you do?','Check the report and ask for a correction; do not create another usage.','Record the same supplies again.','Increase the quantity.']],
  'owner:0':[
  ['Does purchase approval automatically pay a supplier?','No, approval queues follow-up review.','Yes, it records a payment.','Yes, if there is a receipt.'],
  ['When can Inventory record actual stock?','Verify quantities and complete the separate staff purchase stock review.','As soon as the staff proposal is submitted.','When the supplier name is present.']],
