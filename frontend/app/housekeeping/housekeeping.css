@@ -54,3 +54,8 @@
 .hk-usage-history { border-top: 1px solid #dbe5dc; }
 .hk-usage-history summary { min-height: 44px; cursor: pointer; line-height: 1.5; padding: .7rem .1rem; font-weight: 600; color: #315e46; }
 .hk-history-entry { display: grid; gap: .4rem; border-top: 1px solid #cad8cd; padding-top: .5rem; }
+.hk-supplies { min-width: 0; overflow-wrap: anywhere; }
+.hk-supply-line .hk-choice { display: flex; align-items: center; gap: .65rem; min-height: 46px; cursor: pointer; }
+.hk-supply-line .hk-choice input { width: 23px; height: 23px; flex: none; accent-color: #185f44; }
+.hk-supply-line > input { font-size: 16px; min-height: 46px; }
+.hk-supply-line { border-bottom: 1px solid #dbe5dc; padding-block: .35rem; }
