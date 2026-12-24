@@ -122,3 +122,42 @@ for (const [orientation, viewport] of [['portrait',{width:768,height:1024}],['la
     expect(writes).toEqual([]);
   });
 }
+
+test('Named stock request and independent owner review use sample records only',async({page})=>{
+  const writes:string[]=[];
+  await page.setViewportSize({width:1024,height:768});
+  await page.addInitScript(()=>{
+    localStorage.setItem('cc_user',JSON.stringify({id:7111,name:'Fictional Inventory trainee',email:'counter@training.invalid',role:'staff',is_active:true,departments:[{id:41,name:'Housekeeping',is_primary:true}],primary_department_id:41,capabilities:{}}));
+    localStorage.setItem('cc_department_id','41');
+  });
+  await page.route('**/api/**',async route=>{
+    if(route.request().method()!=='GET')writes.push(route.request().method());
+    await route.fulfill({json:{items:[],counts:{},unread_count:0}});
+  });
+  await page.goto('/training/inventory-practice');
+  await expect(page.getByRole('heading',{name:'Inventory practice',exact:true})).toBeVisible();
+  await page.getByLabel('Choose your assigned role').selectOption('staff');
+  await page.getByLabel('Choose lesson').selectOption('1');
+  await expect(page.getByText('Video not published.',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Start trainer-led sample practice'}).click();
+  await page.getByRole('button',{name:'Request stock',exact:true}).click();
+  await page.getByLabel('Store',{exact:true}).selectOption('Housekeeping Store');
+  await page.getByLabel('Item',{exact:true}).selectOption('Sample soap · pcs');
+  await page.getByLabel('Quantity (pcs)',{exact:true}).fill('5');
+  await expect(page.getByLabel('Note (optional)')).toHaveValue('');
+  await page.getByRole('button',{name:'Send request'}).click();
+  await page.getByRole('button',{name:'Check saved sample work'}).click();
+  await expect(page.getByText('Sample request sent. Your manager will check it.',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Return to lesson'}).click();
+  await page.getByLabel('Choose your assigned role').selectOption('owner');
+  await page.getByLabel('Choose lesson').selectOption('4');
+  await page.getByRole('button',{name:'Start trainer-led sample practice'}).click();
+  await page.getByRole('button',{name:'Check staff request'}).click();
+  await page.getByLabel('Store',{exact:true}).selectOption('Housekeeping Store');
+  await page.getByLabel('Requested quantity (pcs)').fill('5');
+  await page.getByLabel('Who reviews?').selectOption('Authorized independent approver');
+  await page.getByRole('button',{name:'Approve request'}).click();
+  await page.getByRole('button',{name:'Check saved sample work'}).click();
+  await expect(page.getByText('Sample request reviewed.',{exact:false})).toBeVisible();
+  expect(writes).toEqual([]);
+});
