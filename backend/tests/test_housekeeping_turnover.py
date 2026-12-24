@@ -337,3 +337,46 @@ def test_room_supplies_draft_requires_lead_and_preserves_room_status(state, monk
     owner=models.User(name="Owner",role="owner",is_active=True);db.add(owner);db.commit()
     assert u.approve_supplement(turn_id,3,user=owner,db=db)["status"]=="Posted"
     assert calls[-1]["mode"]=="return"
+
+def test_named_actual_confirmation(state,monkeypatch):
+    from app.routers import room_usage as u
+    db,p,room=state
+    calls=[]
+    def remote(path,payload=None):
+        if path=="catalog":
+            return dict(configuration_revision=1,location="Housekeeping",items=[
+                dict(id="soap",name="Soap",unit="PC",precision=0,lot_required=False,lots=[])])
+        calls.append(payload)
+        if len(calls)==1:
+            raise HTTPException(503,"Receipt lost")
+        return dict(status="recorded",record_id="stock-test")
+    monkeypatch.setattr(u,"upstream",remote)
+    tid=plan_turnover(PlanRequest(room_area_id=room.id,service_date="2026-11-05"),user=p["front"],db=db)["id"]
+    confirm_vacated(tid,user=p["front"],db=db)
+    start(tid,user=p["cleaner"],db=db)
+    def report(q="2",rev=1,config=1):
+        return u.Confirmation(lines=[dict(item_id="soap",unit="PC",quantity=q)],configuration_revision=config,
+                              revision=rev,reason="Actual extra use" if rev>1 else "")
+    for who in ("front","outsider","second_cleaner","lead"):
+        with pytest.raises(HTTPException):
+            u.confirm(tid,report(),p[who],db)
+    worker=p["cleaner"]
+    for invalid in (report("1.5"),report(config=2),report(rev=2)):
+        with pytest.raises(HTTPException):
+            u.confirm(tid,invalid,worker,db)
+    assert not calls
+    with pytest.raises(HTTPException):
+        u.confirm(tid,report(),worker,db)
+    assert u.status(tid,worker,db)["can_retry"]
+    with pytest.raises(HTTPException):
+        u.confirm(tid,report("3"),worker,db)
+    with pytest.raises(HTTPException):
+        u.approve(tid,p["lead"],db)
+    assert u.confirm(tid,report("2.0"),worker,db)["status"]=="Posted"
+    assert u.confirm(tid,report(),worker,db)["status"]=="Posted"
+    assert len(calls)==2 and calls[0]==calls[1]
+    assert calls[0]["operations_user_id"]==worker.id==calls[0]["approved_by_id"]
+    assert u.confirm(tid,report(rev=2),worker,db)["status"]=="Posted"
+    assert calls[-1]["original_record_id"]=="stock-test"
+    assert db.get(models.RoomTurnover,tid).status=="Cleaning"
+
