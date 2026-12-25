@@ -71,7 +71,7 @@ const byLesson: Record<string,Question[]> = {
 ,
  'counter:3':[
  ['How do you count a liquid in sealed and opened packs?','Use the label volume of sealed packs and actual measured mL or L for opened packs.','Guess the volume from its weight.','Count opened packs as full.'],
- ['If a weighing conversion is missing, what should you do?','Record the actual measurement and ask the supervisor. Staff never enter or guess density.','Enter any density that seems close.','Assume grams equal milliliters.']],
+ ['If you cannot measure the amount in mL or L, what should you do?','Record the actual measurement and ask the supervisor.','Enter a guessed amount.','Count the opened pack as full.']],
  'counter:4':[
  ['When may you submit the count?','Only after all assigned quantities are physically checked and saved.','As soon as some lines are saved.','After copying expected stock.'],
  ['May a counter approve their own count or see its expected value?','No, independent approval reviews differences; blind expected quantities remain hidden.','Yes, if the count looks correct.','Yes, when the room is busy.']],

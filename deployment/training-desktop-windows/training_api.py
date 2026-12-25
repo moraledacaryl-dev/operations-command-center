@@ -130,6 +130,24 @@ def serve() -> None:
     from app.training_transfer import restored_session_secret
     os.environ['SESSION_SECRET']=restored_session_secret(state,os.environ.get('SESSION_SECRET',''))
     from app.main import app
+    from app.authorization_freshness import _request_token, _verify_token
+    from app.database import SessionLocal
+    from app import models
+    from training_role_group import TrainingRoleGroupGate
+
+    def verified_role(headers):
+        payload = _verify_token(_request_token(headers))
+        if payload is None:
+            return None
+        try:
+            user_id = int(payload.get("sub", 0))
+        except (ValueError, TypeError):
+            return "blocked"
+        with SessionLocal() as db:
+            user = db.get(models.User, user_id)
+            return str(user.role or "").strip().lower() if user and user.is_active else "blocked"
+
+    app = TrainingRoleGroupGate(app, state, verified_role)
     print("TRAINING API: loading local ASGI server", flush=True)
     import uvicorn
     print("TRAINING API: listening on localhost:8401", flush=True)

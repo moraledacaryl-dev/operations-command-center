@@ -1,9 +1,11 @@
+import { inventoryTrainingRoles } from '@/lib/inventory-training-role-group';
 import { approvedCompanions } from '@/lib/inventory-training-companions';
 import { readFile } from 'node:fs/promises';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request, context: {params: Promise<{role: string; clip: string}>}) {
   const {role, clip} = await context.params;
+  if(!(await inventoryTrainingRoles()).includes(role))return new Response('Not available.',{status:404});
   const entry = (await approvedCompanions())[clip];
   if (!entry || !entry.roles.includes(role)) return new Response('Reference video not available.', {status:404});
   const revision=new URL(request.url).searchParams.get('rev');

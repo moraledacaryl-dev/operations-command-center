@@ -275,9 +275,52 @@ internal sealed class TrainingWindow : Form
         catch { MessageBox.Show("Open " + BrowserUrl + " in your web browser."); }
     }
 
+    string? PackageGroup()
+    {
+        var marker = Path.Combine(dataRoot, "approved-media", "role-package.json");
+        var expected = Environment.GetEnvironmentVariable("HO_TRAINING_ROLE_GROUP");
+        if (!File.Exists(marker)) return string.IsNullOrEmpty(expected) ? null : "blocked";
+        try
+        {
+            if ((File.GetAttributes(marker) & FileAttributes.ReparsePoint) != 0) return "blocked";
+            using var doc = JsonDocument.Parse(File.ReadAllText(marker));
+            var group = doc.RootElement.GetProperty("group").GetString();
+            return (group is "staff" or "manager") && (string.IsNullOrEmpty(expected) || expected == group) ? group : "blocked";
+        }
+        catch { return "blocked"; }
+    }
+
     void OpenAccounts()
     {
-        var path = Path.Combine(dataRoot, "private", "accounts", "PRIVATE_TRAINER_ACCOUNTS.txt");
+        var folder = Path.Combine(dataRoot, "private", "accounts");
+        var path = Path.Combine(folder, "PRIVATE_TRAINER_ACCOUNTS.txt");
+        var group = PackageGroup();
+        if (group == "blocked")
+        {
+            MessageBox.Show("The role training package is not valid. Ask your trainer.");
+            return;
+        }
+        if (group != null)
+        {
+            var roster = Path.Combine(folder, "PRIVATE_training_accounts.json");
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(roster));
+                var lines = new List<string> { "FICTIONAL TRAINING ACCOUNTS", "Trainer only: use your assigned practice login.", "" };
+                foreach (var account in doc.RootElement.GetProperty("accounts").EnumerateArray())
+                {
+                    var role = account.GetProperty("role").GetString();
+                    if (group == "staff" ? role != "staff" : role is not ("manager" or "supervisor" or "lead")) continue;
+                    lines.Add(account.GetProperty("name").GetString() + " (" + role + ")");
+                    lines.Add("Username: " + account.GetProperty("email").GetString());
+                    lines.Add("Practice password: " + account.GetProperty("password").GetString());
+                    lines.Add("");
+                }
+                path = Path.Combine(folder, "PRIVATE_" + group + "_TRAINER_ACCOUNTS.txt");
+                File.WriteAllLines(path, lines);
+            }
+            catch { MessageBox.Show("The assigned training accounts are not ready. Ask your trainer."); return; }
+        }
         if (!File.Exists(path))
         {
             MessageBox.Show("Training accounts are not ready yet.");

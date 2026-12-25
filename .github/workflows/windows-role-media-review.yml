@@ -1,7 +1,7 @@
-name: Windows role-media owner review only
+name: Windows role gate owner review only
 on:
   push:
-    branches: ['review/windows-training-media-20261225']
+    branches: ['review/windows-staff-role-gate-20261225']
     paths: ['.github/workflows/windows-role-media-review.yml']
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   windows-training:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/review/windows-training-media-20261225'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/review/windows-staff-role-gate-20261225'
     runs-on: windows-2025
     timeout-minutes: 45
     env:
@@ -22,22 +22,28 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {ref: '${{ github.sha }}', fetch-depth: 2, persist-credentials: false}
-      - name: Verify exact approved Windows review source
+      - name: Verify exact approved Windows role gate source
         shell: bash
         run: |
-          test "$GITHUB_REF" = 'refs/heads/review/windows-training-media-20261225'
+          test "$GITHUB_REF" = 'refs/heads/review/windows-staff-role-gate-20261225'
           test "$GITHUB_EVENT_NAME" = 'push'
-          git diff --name-only 2b808589e14fbe1a9f2ef3d70bdfd8738fcb902f HEAD | sort > changed-actual.txt
-          printf '%s\n' 'frontend/lib/inventory-training-companions.ts' 'frontend/app/training/inventory-practice/page.tsx' 'frontend/app/training/inventory-practice/InventoryPractice.tsx' 'frontend/app/training/inventory-practice/InventoryVideoLesson.tsx' 'frontend/app/training/inventory-practice/companion/[role]/[clip]/route.ts' 'deployment/training-desktop-windows/install-approved-media.py' 'frontend/app/training/inventory-practice/OperationalSample.tsx' 'frontend/lib/inventory-training-questions.ts' '.github/workflows/windows-role-media-review.yml' | sort > changed-expected.txt
+          git diff --name-only cbfc4142d255cccd937909e5559ed40ae29f39f0 HEAD | sort > changed-actual.txt
+          printf '%s\n' 'frontend/lib/inventory-training-role-group.ts' 'frontend/app/training/inventory-practice/page.tsx' 'frontend/app/training/inventory-practice/InventoryPractice.tsx' 'frontend/app/training/inventory-practice/media/[role]/[step]/route.ts' 'frontend/app/training/inventory-practice/companion/[role]/[clip]/route.ts' 'frontend/app/training/inventory-practice/questions/route.ts' 'frontend/app/training/inventory-practice/OperationalSample.tsx' 'frontend/lib/inventory-training-questions.ts' 'deployment/training-desktop-windows/training_api.py' 'deployment/training-desktop-windows/training_role_group.py' 'deployment/training-desktop-windows/test_training_role_group.py' 'deployment/training-desktop-windows/prove-role-group.ps1' 'deployment/training-desktop-windows/launcher/Program.cs' 'deployment/training-desktop-windows/install-approved-media.py' '.github/workflows/windows-role-media-review.yml' | sort > changed-expected.txt
           diff -u changed-expected.txt changed-actual.txt
-          test "$(git rev-parse 'HEAD:frontend/lib/inventory-training-companions.ts')" = '449cd39c9944b30c11933b603e893aac60d56788'
-          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/page.tsx')" = '59bea811d44ec37c720331db1d6d9b4e16555e22'
-          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/InventoryPractice.tsx')" = 'baad2cef59808c5ba0cc258f89236a6f9f2bb43a'
-          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/InventoryVideoLesson.tsx')" = 'c731db23feb0e7fcc2578bfe2ce9c70ad7a94076'
-          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/companion/[role]/[clip]/route.ts')" = '3fe13ebfd402e0db0d254266312d3ec2e47bbe9e'
-          test "$(git rev-parse 'HEAD:deployment/training-desktop-windows/install-approved-media.py')" = '6fcbf69445a3218e180ca557e3b2cb83fb859fea'
-          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/OperationalSample.tsx')" = '9a0818634c442001ab4c964a1831f943aab32d6f'
-          test "$(git rev-parse 'HEAD:frontend/lib/inventory-training-questions.ts')" = 'c7a20766393dc6d56433ce1f04b5b76df0c97dcf'
+          test "$(git rev-parse 'HEAD:frontend/lib/inventory-training-role-group.ts')" = 'abef486f4599ea3ce0fd11033a44b67a98e97407'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/page.tsx')" = '93b0956b9298514affa4feb9e267b5060dd008ba'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/InventoryPractice.tsx')" = '15dfb79830ae2ca33a8fb35352a7666a31687d31'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/media/[role]/[step]/route.ts')" = 'b3055fa1616cd040c5db2de85313b38471dab1cf'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/companion/[role]/[clip]/route.ts')" = '0bc141618b07c3e6ee74c087cd5e34968aa27a07'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/questions/route.ts')" = '15aa389a9ea1cbd75079f94f1e5c4b97831ec46e'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/OperationalSample.tsx')" = '8776a96b0abfbf797b2bf639c0d1741ea6ed96ee'
+          test "$(git rev-parse 'HEAD:frontend/lib/inventory-training-questions.ts')" = '5a69aba11f7eb3020cd3ef8ce846972b8ae8cb57'
+          test "$(git rev-parse 'HEAD:deployment/training-desktop-windows/training_api.py')" = 'ec6227684eef6ca27baabb879452724fa1288e02'
+          test "$(git rev-parse 'HEAD:deployment/training-desktop-windows/training_role_group.py')" = 'ebffa4fbdae2890ccc810943d846c1aa9e36a8f9'
+          test "$(git rev-parse 'HEAD:deployment/training-desktop-windows/test_training_role_group.py')" = '15fe4e95a86c1024ee28622b7ce5b528fdb415c6'
+          test "$(git rev-parse 'HEAD:deployment/training-desktop-windows/prove-role-group.ps1')" = 'ba92d2aacb09d347b2a920a62504cdb2e0f4d18b'
+          test "$(git rev-parse 'HEAD:deployment/training-desktop-windows/launcher/Program.cs')" = '4ad626281e83e658891ca53ede843ced91d87d17'
+          test "$(git rev-parse 'HEAD:deployment/training-desktop-windows/install-approved-media.py')" = 'dd530884c6b34bac9fb618f6d3dad65ed05f7fca'
           rm changed-actual.txt changed-expected.txt
       - name: Verify Windows distribution signing is inaccessible to PRs
         shell: pwsh
@@ -274,6 +280,13 @@ jobs:
             Remove-Item (Join-Path $env:RUNNER_TEMP 'private-copy-session-token') -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Verify Windows-only role wrapper fixture and actual fictional API roles
+        shell: pwsh
+        run: |
+          python deployment/training-desktop-windows/test_training_role_group.py
+          if ($LASTEXITCODE -ne 0) { throw 'Role gate fixture failed' }
+          & deployment/training-desktop-windows/prove-role-group.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Native role gate failed' }
       - name: Build and verify offline role media installer (fictional integrity fixture)
         shell: pwsh
         run: |
