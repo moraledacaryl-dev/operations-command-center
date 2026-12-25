@@ -1,0 +1,358 @@
+name: Windows role-media owner review only
+on:
+  push:
+    branches: ['review/windows-training-media-20261225']
+    paths: ['.github/workflows/windows-role-media-review.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  windows-training:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/review/windows-training-media-20261225'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+      NEXT_PUBLIC_TRAINING_MODE: "true"
+      NEXT_PUBLIC_DEMO_PREVIEW: "true"
+      NEXT_PUBLIC_TRAINING_BUILD_SHA: ${{ github.sha }}
+      OPERATIONS_API_ORIGIN: http://127.0.0.1:8401
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {ref: '${{ github.sha }}', fetch-depth: 2, persist-credentials: false}
+      - name: Verify exact approved Windows review source
+        shell: bash
+        run: |
+          test "$GITHUB_REF" = 'refs/heads/review/windows-training-media-20261225'
+          test "$GITHUB_EVENT_NAME" = 'push'
+          git diff --name-only 2b808589e14fbe1a9f2ef3d70bdfd8738fcb902f HEAD | sort > changed-actual.txt
+          printf '%s\n' 'frontend/lib/inventory-training-companions.ts' 'frontend/app/training/inventory-practice/page.tsx' 'frontend/app/training/inventory-practice/InventoryPractice.tsx' 'frontend/app/training/inventory-practice/InventoryVideoLesson.tsx' 'frontend/app/training/inventory-practice/companion/[role]/[clip]/route.ts' 'deployment/training-desktop-windows/install-approved-media.py' 'frontend/app/training/inventory-practice/OperationalSample.tsx' 'frontend/lib/inventory-training-questions.ts' '.github/workflows/windows-role-media-review.yml' | sort > changed-expected.txt
+          diff -u changed-expected.txt changed-actual.txt
+          test "$(git rev-parse 'HEAD:frontend/lib/inventory-training-companions.ts')" = '449cd39c9944b30c11933b603e893aac60d56788'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/page.tsx')" = '59bea811d44ec37c720331db1d6d9b4e16555e22'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/InventoryPractice.tsx')" = 'baad2cef59808c5ba0cc258f89236a6f9f2bb43a'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/InventoryVideoLesson.tsx')" = 'c731db23feb0e7fcc2578bfe2ce9c70ad7a94076'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/companion/[role]/[clip]/route.ts')" = '3fe13ebfd402e0db0d254266312d3ec2e47bbe9e'
+          test "$(git rev-parse 'HEAD:deployment/training-desktop-windows/install-approved-media.py')" = '6fcbf69445a3218e180ca557e3b2cb83fb859fea'
+          test "$(git rev-parse 'HEAD:frontend/app/training/inventory-practice/OperationalSample.tsx')" = '9a0818634c442001ab4c964a1831f943aab32d6f'
+          test "$(git rev-parse 'HEAD:frontend/lib/inventory-training-questions.ts')" = 'c7a20766393dc6d56433ce1f04b5b76df0c97dcf'
+          rm changed-actual.txt changed-expected.txt
+      - name: Verify Windows distribution signing is inaccessible to PRs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = 'deployment/training-desktop-windows/sign_windows_training.ps1'
+          $guardParams = @{ PayloadDir = 'dist/desktop'; InstallerScript = 'deployment/training-desktop-windows/installer.iss' }
+          $oldEvent = $env:GITHUB_EVENT_NAME
+          $oldRef = $env:GITHUB_REF
+          try {
+            $env:GITHUB_EVENT_NAME = 'pull_request'
+            $env:GITHUB_REF = 'refs/pull/222/merge'
+            $refused = $false
+            try { & $script @guardParams } catch {
+              if ($_.Exception.Message -match 'REFUSED: Windows distribution signing only permits') { $refused = $true } else { throw }
+            }
+            if (!$refused) { throw 'Signing script unexpectedly accepted PR execution' }
+            $env:GITHUB_EVENT_NAME = 'workflow_dispatch'
+            $env:GITHUB_REF = 'refs/heads/main'
+            $env:WINDOWS_CODESIGN_PFX_BASE64 = ''
+            $env:WINDOWS_CODESIGN_PFX_PASSWORD = ''
+            $env:WINDOWS_CODESIGN_THUMBPRINT = ''
+            $refused = $false
+            try { & $script @guardParams } catch {
+              if ($_.Exception.Message -match 'REFUSED: missing Windows signing credential') { $refused = $true } else { throw }
+            }
+            if (!$refused) { throw 'Signing script unexpectedly accepted missing credentials' }
+            Write-Host 'PASS: PRs and unsigned builds cannot invoke Windows signing'
+          } finally {
+            $env:GITHUB_EVENT_NAME = $oldEvent
+            $env:GITHUB_REF = $oldRef
+          }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.19.0"
+          architecture: "x64"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install Python dependencies and verify role dataset
+        shell: pwsh
+        run: |
+          python -m pip install -r backend/requirements.txt pyinstaller==6.16.0 tzdata==2025.3
+          python -m pip check
+          python -c "import os,sys;sys.path.insert(0,'backend');from scripts.seed_training_demo import PEOPLE;assert len(PEOPLE)==22;print('PASS: 22 fictional role accounts')"
+
+      - name: Freeze Python runtime into Windows executable
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onedir --name training-api --paths backend `
+            --collect-submodules app --collect-all alembic --collect-all sqlalchemy --collect-all tzdata `
+            --collect-all pydantic --collect-all fastapi --collect-all uvicorn `
+            --hidden-import psycopg2 --hidden-import pydantic_core `
+            --add-data "backend/alembic;alembic" `
+            --add-data "backend/alembic.ini;." `
+            --add-data "backend/scripts/seed_training_demo.py;scripts" `
+            --add-data "backend/scripts/shift_challenge_cases.json;scripts" `
+            --add-data "backend/scripts/training_first_launch.py;scripts" `
+            deployment/training-desktop-windows/training_api.py
+          if (!(Test-Path dist/training-api/training-api.exe)) { throw "Frozen API missing" }
+
+      - name: Build training frontend with interactive role walkthroughs
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+          npm run build
+          if (!(Test-Path .next/standalone/server.js)) { throw "Standalone Next.js missing" }
+          if (!(Test-Path .next/standalone/.next/static)) { throw "Next.js static assets missing" }
+
+      - name: Publish self-contained Windows graphical launcher
+        shell: pwsh
+        run: |
+          dotnet publish deployment/training-desktop-windows/launcher/HiddenOasisTraining.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None -p:DebugSymbols=false `
+            -o dist/controller
+          if (!(Test-Path dist/controller/HiddenOasisTraining.exe)) { throw "Desktop application missing" }
+
+      - name: Assemble offline application bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/desktop/backend,dist/desktop/frontend,dist/desktop/runtime | Out-Null
+          Copy-Item -Recurse dist/training-api dist/desktop/backend/training-api
+          Copy-Item -Recurse frontend/.next/standalone dist/desktop/frontend/standalone
+          $nodePath = (Get-Command node).Source
+          Copy-Item $nodePath dist/desktop/runtime/node.exe
+          Copy-Item dist/controller/HiddenOasisTraining.exe dist/desktop/HiddenOasisTraining.exe
+          if ((Get-Item dist/desktop/runtime/node.exe).Length -lt 20000000) { throw "Node runtime unexpectedly small" }
+          Write-Host "PASS: self-contained desktop application, no end-user Docker, Python or Node install"
+
+      - name: Reject pre-generated credentials or private training databases in shipped payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $forbidden = @(Get-ChildItem -LiteralPath dist/desktop -File -Recurse -Force | Where-Object {
+            $_.Name -match '^(PRIVATE_training_accounts\.json|PRIVATE_TRAINER_ACCOUNTS\.txt|training_manifest\.json)$' -or
+            $_.Name -match '^operations_training_demo_.*\.sqlite$' -or
+            $_.Name -match '^\.env(\..*)?$'
+          })
+          if ($forbidden.Count -gt 0) { throw 'REFUSED: desktop installer contains private credentials or a pre-seeded database' }
+          Write-Host 'PASS: Windows installer payload cannot ship local trainee passwords, SQLite records or environment secrets'
+
+      - name: Smoke real Windows API, proxy and staff/manager login
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $state = Join-Path $env:RUNNER_TEMP 'HiddenOasisTrainingNativeTest'
+          $data = Join-Path $state 'data'
+          $env:TRAINING_STATE_DIR = $state
+          New-Item -ItemType Directory -Force $data,(Join-Path $state 'private'),(Join-Path $state 'uploads') | Out-Null
+          $db = (Join-Path $data 'operations_training_demo_desktop.sqlite').Replace('\','/')
+          $env:DATABASE_URL = 'sqlite:///' + $db
+          $env:ENVIRONMENT = 'local'
+          $env:ALLOW_DEMO_SEED = 'false'
+          $env:ALLOW_DEFAULT_ADMIN_BOOTSTRAP = 'false'
+          $env:SESSION_SECRET = 'ci-desktop-training-only-session-secret-not-for-production-123'
+          $env:INTEGRATION_API_KEY = 'ci-desktop-training-api-key-not-for-production-123'
+          $env:ALLOWED_HOSTS = '127.0.0.1,localhost'
+          $env:ALLOWED_ORIGINS = 'http://127.0.0.1:3401'
+          $env:UPLOAD_DIR = Join-Path $state 'uploads'
+          $env:EXPOSE_API_DOCS = 'false'
+          $env:FORCE_HTTPS = 'false'
+          $env:TRUST_PROXY_HEADERS = 'false'
+          # Inject a simulated cancelled first boot into the PRIVATE test state.
+          # The packaged executable must quarantine partial records before seeding.
+          $journal = Join-Path $data '.first_launch_pending'
+          [System.IO.File]::WriteAllText($journal, "HIDDEN_OASIS_FICTIONAL_TRAINING_FIRST_LAUNCH_V1`n")
+          python -c "import sqlite3,os; p=os.environ['DATABASE_URL'][10:]; c=sqlite3.connect(p); c.execute('CREATE TABLE interrupted_migration (value TEXT)'); c.execute('INSERT INTO interrupted_migration VALUES (?)',('keep me',)); c.commit(); c.close()"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows interruption fixture setup failed' }
+          $privateAccounts = Join-Path $state 'private/accounts'
+          New-Item -ItemType Directory -Force $privateAccounts | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $privateAccounts 'PRIVATE_training_accounts.json'), '{"interrupted":true}')
+          & dist/desktop/backend/training-api/training-api.exe init
+          if ($LASTEXITCODE -ne 0) { throw "Synthetic seed recovery failed on frozen Windows backend" }
+          $backupDb = @(Get-ChildItem (Join-Path $state 'recovery') -Filter 'operations_training_demo_desktop.sqlite' -File -Recurse)
+          if ($backupDb.Count -ne 1) { throw 'Interrupted database was not preserved in a private recovery folder' }
+          $backupRoster = @(Get-ChildItem (Join-Path $state 'recovery') -Filter 'PRIVATE_training_accounts.json' -File -Recurse)
+          if ($backupRoster.Count -ne 1) { throw 'Interrupted private roster was not preserved' }
+          if (Test-Path $journal) { throw 'Successful initialization left an incomplete setup journal' }
+          & dist/desktop/backend/training-api/training-api.exe init
+          if ($LASTEXITCODE -ne 0) { throw "Frozen runtime did not preserve training data" }
+          $env:HOSTNAME = '127.0.0.1'
+          $env:PORT = '3401'
+          $env:NODE_ENV = 'production'
+          $apiPath = (Resolve-Path dist/desktop/backend/training-api/training-api.exe).Path
+          $nodePath = (Resolve-Path dist/desktop/runtime/node.exe).Path
+          $frontendPath = (Resolve-Path dist/desktop/frontend/standalone).Path
+          $apiStdOut = Join-Path $env:RUNNER_TEMP 'training-api-stdout.log'
+          $apiStdErr = Join-Path $env:RUNNER_TEMP 'training-api-stderr.log'
+          $uiStdOut = Join-Path $env:RUNNER_TEMP 'training-ui-stdout.log'
+          $uiStdErr = Join-Path $env:RUNNER_TEMP 'training-ui-stderr.log'
+          $backend = Start-Process -PassThru -NoNewWindow -FilePath $apiPath -ArgumentList 'serve' -RedirectStandardOutput $apiStdOut -RedirectStandardError $apiStdErr
+          $ui = Start-Process -PassThru -NoNewWindow -FilePath $nodePath -ArgumentList 'server.js' -WorkingDirectory $frontendPath -RedirectStandardOutput $uiStdOut -RedirectStandardError $uiStdErr
+          try {
+            $ready = $false
+            for ($try = 0; $try -lt 150; $try++) {
+              Start-Sleep -Seconds 1
+              if ($try % 20 -eq 0) {
+                Write-Host "Training readiness attempt $try; backend-exited=$($backend.HasExited); frontend-exited=$($ui.HasExited)"
+                if (Test-Path $apiStdOut) { Get-Content $apiStdOut -Tail 8 }
+                if (Test-Path $apiStdErr) { Get-Content $apiStdErr -Tail 8 }
+              }
+              try {
+                $direct = Invoke-WebRequest -Uri http://127.0.0.1:8401/api/readyz -TimeoutSec 2 -SkipHttpErrorCheck
+                if ($try % 20 -eq 0) { Write-Host "Direct training readiness HTTP $($direct.StatusCode): $($direct.Content)" }
+                if ($direct.StatusCode -eq 200) {
+                  $proxied = Invoke-WebRequest -Uri http://127.0.0.1:3401/api/readyz -TimeoutSec 2 -SkipHttpErrorCheck
+                  if ($try % 20 -eq 0) { Write-Host "Proxy readiness HTTP $($proxied.StatusCode)" }
+                  if ($proxied.StatusCode -eq 200) { $ready=$true; break }
+                }
+              } catch {}
+            }
+            if (!$ready) {
+              Write-Host "API HasExited=$($backend.HasExited); UI HasExited=$($ui.HasExited)"
+              foreach ($log in @($apiStdOut,$apiStdErr,$uiStdOut,$uiStdErr)) {
+                Write-Host "=== $log ==="
+                if (Test-Path $log) { Get-Content $log -Tail 140 }
+              }
+              throw "Packaged Windows Next proxy/backend did not become ready"
+            }
+            $login = Invoke-WebRequest -Uri http://127.0.0.1:3401/login -UseBasicParsing
+            if ($login.Content -notmatch 'TRAINING ONLY') { throw "Missing training-only warning" }
+            $accounts = Get-Content (Join-Path $state 'private/accounts/PRIVATE_training_accounts.json') -Raw | ConvertFrom-Json
+            if ($accounts.accounts.Count -ne 22) { throw "Fictional roster incorrect" }
+            $guidePath = Join-Path $state 'private/accounts/PRIVATE_TRAINER_ACCOUNTS.txt'
+            if (!(Test-Path $guidePath)) { throw "Readable trainer account guide missing" }
+            $guide = Get-Content $guidePath -Raw
+            if ($guide -notmatch 'TRAINER ONLY' -or $guide -notmatch 'FRONT DESK') { throw "Invalid trainer account guide" }
+            foreach ($account in $accounts.accounts) {
+              if (!$guide.Contains($account.email) -or !$guide.Contains($account.password)) {
+                throw "Trainer guide is missing a fictional account"
+              }
+            }
+            foreach ($role in @('manager','staff')) {
+              $email = if ($role -eq 'manager') {'manager@training.invalid'} else {'reception-am@training.invalid'}
+              $account = $accounts.accounts | Where-Object { $_.email -eq $email }
+              $payload = @{email=$account.email;password=$account.password} | ConvertTo-Json
+              $auth = Invoke-RestMethod -Uri http://127.0.0.1:3401/api/auth/login -Method Post -Body $payload -ContentType 'application/json'
+              if ($auth.role -ne $role) { throw "Incorrect role for $email" }
+            }
+            # Reuse the cross-platform authenticated HTTP domain smoke from Mac.
+            # This runs against the *frozen Windows backend*, real SQLite and
+            # HTTP-only cookies; no route mocking and no production services.
+            $crossPlatformSmoke = (Resolve-Path deployment/training-desktop-mac).Path
+            $env:PYTHONPATH = $crossPlatformSmoke
+            $rosterFile = Join-Path $state 'private/accounts/PRIVATE_training_accounts.json'
+            python -c "import json,sys; from pathlib import Path; import os; from smoke_mac import exercise_real_local_workflows, exercise_complete_training_copy; roster=json.load(open(sys.argv[1],encoding='utf-8')); exercise_real_local_workflows('http://127.0.0.1:3401',roster); exercise_complete_training_copy('http://127.0.0.1:3401',roster,Path(os.environ['RUNNER_TEMP'])/'private-copy-session-token')" $rosterFile
+            if ($LASTEXITCODE -ne 0) { throw "Windows packaged Guest/Fix/Approval workflow smoke failed" }
+            Write-Host "PASS: Windows frozen API + Next frontend + manager/staff login + actual Guest/Fix/Approval workflow"
+          } finally {
+            Stop-Process -Id $ui.Id,$backend.Id -Force -ErrorAction SilentlyContinue
+          }
+          & dist/desktop/backend/training-api/training-api.exe init
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen initializer could not activate the copied training profile' }
+          python -c "import sys; from pathlib import Path; from smoke_mac import verify_restored_training_copy; verify_restored_training_copy(Path(sys.argv[1]), 'operations_training_demo_desktop.sqlite')" $state
+          if ($LASTEXITCODE -ne 0) { throw 'Copied training records or earlier profile were not preserved' }
+          $restoredBackend = Start-Process -FilePath (Resolve-Path dist/desktop/backend/training-api/training-api.exe).Path -ArgumentList 'serve' -PassThru -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'restored-api-stdout.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'restored-api-stderr.log')
+          try {
+            python -c "import json,os; from pathlib import Path; from smoke_mac import wait_ready,verify_restored_training_sign_in; state=Path(os.environ['TRAINING_STATE_DIR']); token_file=Path(os.environ['RUNNER_TEMP'])/'private-copy-session-token'; roster=json.loads((state/'private/accounts/PRIVATE_training_accounts.json').read_text(encoding='utf-8')); wait_ready('http://127.0.0.1:8401/api/readyz'); verify_restored_training_sign_in('http://127.0.0.1:8401',roster,token_file.read_text()); token_file.unlink()"
+            if ($LASTEXITCODE -ne 0) { throw 'Restored profile did not require a fresh sign-in with copied credentials' }
+          } finally {
+            Stop-Process -Id $restoredBackend.Id -Force -ErrorAction SilentlyContinue
+            Remove-Item (Join-Path $env:RUNNER_TEMP 'private-copy-session-token') -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Build and verify offline role media installer (fictional integrity fixture)
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --name Start-Training deployment/training-desktop-windows/install-approved-media.py
+          if ($LASTEXITCODE -ne 0) { throw 'Role-media helper build failed' }
+          & dist/Start-Training.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Role-media fixture failed' }
+          (Get-FileHash dist/Start-Training.exe -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content dist/Start-Training.exe.sha256 -Encoding ascii
+      - name: Compile ordinary Windows setup EXE with Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress --limit-output
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler missing" }
+          & $iscc "deployment/training-desktop-windows/installer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno setup build failed" }
+          $setup = @(Get-ChildItem dist/installer/*.exe)
+          if ($setup.Count -ne 1) { throw "Expected one Windows installer" }
+          $digest = (Get-FileHash $setup[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $($setup[0].Name)" | Set-Content -LiteralPath ($setup[0].FullName + '.sha256') -Encoding ascii
+          Write-Host "PASS: Windows installer SHA-256 $digest"
+
+      - name: Install and uninstall actual unsigned Windows setup in a private test location
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Resolve-Path 'dist/installer/Hidden_Oasis_Operations_Training_Windows_Standalone_Setup.exe').Path
+          $install = Join-Path $env:RUNNER_TEMP 'HiddenOasisUnsignedInstallTest'
+          if (Test-Path $install) { throw 'REFUSED: installer smoke cannot overwrite an existing app' }
+          $state = Join-Path $env:LOCALAPPDATA 'HiddenOasis/OperationsTraining'
+          New-Item -ItemType Directory -Force $state | Out-Null
+          $sentinel = Join-Path $state 'CI_DO_NOT_DELETE_TRAINING_DATA.txt'
+          if (Test-Path $sentinel) { throw 'REFUSED: installer smoke cannot reuse a prior user-state marker' }
+          Set-Content -LiteralPath $sentinel -Value 'local-training-state-must-survive-uninstall' -NoNewline -Encoding utf8
+          try {
+            $process = Start-Process -FilePath $setup -PassThru -Wait -NoNewWindow -ArgumentList @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$install`""
+            )
+            if ($process.ExitCode -ne 0) { throw "Unsigned setup failed: $($process.ExitCode)" }
+            foreach ($relative in @('HiddenOasisTraining.exe', 'backend/training-api/training-api.exe',
+                                    'runtime/node.exe', 'frontend/standalone/server.js')) {
+              if (!(Test-Path (Join-Path $install $relative) -PathType Leaf)) {
+                throw "Installed standalone app is missing $relative"
+              }
+            }
+            $uninstaller = @(Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' -File)
+            if ($uninstaller.Count -ne 1) { throw 'Inno uninstaller not installed' }
+            $removed = Start-Process -FilePath $uninstaller[0].FullName -PassThru -Wait -NoNewWindow -ArgumentList @(
+              '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+            )
+            if ($removed.ExitCode -ne 0) { throw "Uninstall failed: $($removed.ExitCode)" }
+            if (Test-Path (Join-Path $install 'HiddenOasisTraining.exe')) {
+              throw 'Uninstaller did not remove its desktop launcher'
+            }
+            if (!(Test-Path $sentinel -PathType Leaf) -or
+                (Get-Content -LiteralPath $sentinel -Raw) -ne 'local-training-state-must-survive-uninstall') {
+              throw 'Uninstall unexpectedly deleted or changed private training records'
+            }
+            Write-Host 'PASS: ordinary unsigned Windows installer installs and uninstalls without deleting user training state'
+          } finally {
+            Remove-Item -LiteralPath $sentinel -Force -ErrorAction SilentlyContinue
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hidden-Oasis-Operations-Training-Windows-Standalone-Installer
+          path: |
+            dist/installer/*.exe
+            dist/installer/*.exe.sha256
+            dist/Start-Training.exe
+            dist/Start-Training.exe.sha256
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Preserve exact tested unsigned training payload for optional protected signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hidden-Oasis-Operations-Training-Windows-Unsigned-Payload
+          path: dist/desktop/
+          retention-days: 3
+          if-no-files-found: error
+

@@ -2,10 +2,10 @@
 import { useState } from 'react';
 
 type Question = {id:string;question:string;choices:{id:string;text:string}[]};
-export function LocalVideo({lesson,revision,title,onEnded}:{lesson:string;revision:string;title:string;onEnded?:()=>void}) {
+export function LocalVideo({lesson,revision,title,onEnded,referenceRole}:{lesson:string;revision:string;title:string;onEnded?:()=>void;referenceRole?:string}) {
   const [error,setError]=useState(false);
   return <><video controls playsInline preload="metadata" onEnded={onEnded} onError={()=>setError(true)}
-    aria-label={title+' demonstration'} src={'/training/inventory-practice/media/'+lesson.replace(':','/')+'?rev='+revision}
+    aria-label={title+' demonstration'} src={'/training/inventory-practice/'+(referenceRole ? 'companion/'+referenceRole+'/'+lesson : 'media/'+lesson.replace(':','/'))+'?rev='+revision}
     style={{width:'100%',maxHeight:'58vh',aspectRatio:'16/10',background:'#183136',borderRadius:12}}/>
     {error && <p role="alert">Video could not load. Ask your trainer to check the approved local package.</p>}
     <p>Actual app demonstration with fictional data. Use the player’s full-screen control to enlarge it.</p></>;
