@@ -202,3 +202,12 @@
 .cardHeading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
 .headerAction { flex: 0 0 auto; }
 .headerAction .route { font-size: .77rem; min-height: 1.5rem; }
+
+/* Leave vertical breathing room for browser/font differences on scaled workstations. */
+@media (min-width: 1050px) and (min-height: 760px) and (max-height: 950px) {
+  .metric { padding-block: .42rem; gap: .15rem; }
+  .metrics + .rows { margin-top: .35rem; }
+  .cardActions { gap: .15rem .65rem; }
+  .cardActions .route { min-height: 1.75rem; }
+  .caption { margin-bottom: .35rem; }
+}
