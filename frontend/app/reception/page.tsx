@@ -7,8 +7,8 @@ import { Icon, type IconName } from '@/components/Icon';
 import { OwnerNoticeInbox, useOwnerNoticeInbox } from '@/components/OwnerNoticeInbox';
 import { api, ApiError } from '@/lib/api';
 import { useLatestRequest } from '@/lib/operation-hooks';
-import { formatPropertyDateTime } from '@/lib/property-dates';
-import type { ReceptionSnapshot } from '@/lib/reception';
+import { formatPropertyDateTime, propertyDateInput } from '@/lib/property-dates';
+import type { ReceptionDrawerSummary, ReceptionSnapshot } from '@/lib/reception';
 import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
 import styles from './reception.module.css';
 
@@ -132,13 +132,51 @@ function StatusRow({ label, value }: { label: string; value: ReactNode }) {
   return <div className={styles.line}><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
+function freshAccounting<T extends { business_date: string; currency: string; fetched_at: string }>(
+  candidate: T | null | undefined, ready: Date | null,
+): T | null {
+  if (!candidate || !ready || candidate.currency !== 'PHP') return null;
+  // Use the current browser time, not a clock tick from before the request.
+  const current = new Date();
+  const age = current.getTime() - Date.parse(candidate.fetched_at);
+  return age >= 0 && age < 120_000 && propertyDateInput(current.toISOString()) === candidate.business_date
+    ? candidate : null;
+}
+
+function drawerAmount(value: string): string {
+  // Present exact decimal strings with familiar pesos; never convert to float.
+  const negative = value.startsWith('-');
+  const [whole, fraction = ''] = (negative ? value.slice(1) : value).split('.');
+  const decimals = fraction.replace(/0+$/, '').padEnd(2, '0');
+  return `${negative ? '−' : ''}₱${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${decimals}`;
+}
+
+function DrawerSummary({ summary }: { summary: ReceptionDrawerSummary }) {
+  const countAvailable = summary.reconciliation_status === 'closed' &&
+    summary.counted_cash !== null && summary.variance !== null;
+  const countStatus = summary.reconciliation_status === 'missing' ? 'Not counted' :
+    ['open', 'counted', 'reviewed', 'discrepancy_flagged'].includes(summary.reconciliation_status) ?
+      'Not closed' : 'Unavailable';
+  const pair = (first: string, second: string) => `${drawerAmount(first)} / ${drawerAmount(second)}`;
+  return <>
+    <p className={styles.caption}>Reception drawer · updated {time.format(new Date(summary.fetched_at))}</p>
+    <dl className={`${styles.rows} ${styles.drawerRows}`}>
+      <StatusRow label="Opening / expected ledger" value={pair(summary.opening_ledger, summary.expected_cash)} />
+      <StatusRow label="Money in / out" value={pair(summary.money_in, summary.money_out)} />
+      <StatusRow label="Transfers in / out" value={pair(summary.transfer_in, summary.transfer_out)} />
+      <StatusRow label="Counted cash / variance" value={countAvailable
+        ? pair(summary.counted_cash!, summary.variance!) : countStatus} />
+    </dl>
+    <p className={`${styles.note} ${styles.drawerNote}`}>Drawer movement, not sales. Online &amp; physical opening unavailable.</p>
+  </>;
+}
+
 export default function ReceptionPage() {
   const { snapshot, status, refresh } = useReception();
   const [sessionHint, setSessionHint] = useState<number>();
   const [now, setNow] = useState<Date | null>(null);
-  const candidateCash = snapshot?.accounting_cash;
-  const cashAge = now && candidateCash ? now.getTime() - Date.parse(candidateCash.fetched_at) : NaN;
-  const cash = cashAge >= -20_000 && cashAge < 120_000 ? candidateCash : null;
+  const cash = freshAccounting(snapshot?.accounting_cash, now);
+  const drawerSummary = freshAccounting(snapshot?.accounting_drawer_summary, now);
   const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | null>(null);
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
@@ -331,12 +369,14 @@ export default function ReceptionPage() {
       </Card>
 
       <Card title="Daily Transactions" icon="review" actions={receptionAccountingUrl && <ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink>}>
+        {drawerSummary ? <DrawerSummary summary={drawerSummary} /> : <>
         {cash && <p className={styles.caption}>One closed cash reconciliation for {cash.business_date} · fetched {time.format(new Date(cash.fetched_at))}. Not a daily total.</p>}
         <dl className={styles.rows}>
           <StatusRow label="Opening ledger balance" value={cash ? `${cash.currency} ${cash.opening_ledger}` : 'Unavailable'} />
           <StatusRow label="Cash and online collections" value="Unavailable" />
           <StatusRow label="Counted cash and variance" value={cash ? `${cash.currency} ${cash.counted_cash} / ${cash.variance}` : 'Unavailable'} />
         </dl>
+        </>}
       </Card>
 
       <Card title="Live Departments" icon="health" actions={<>

@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from app import models
 from app.auth import hash_password
 from app.database import Base, get_db
-from app.integration_models import AccountingRoomBooking
+from app.integration_models import AccountingRoomBooking, ExternalUserIdentity
 from app.main import app
 from app.routers.housekeeping import ITEMS
 
@@ -180,17 +180,21 @@ def test_recent_reports_include_accounting_local_bookings(workspace):
 
 def test_cash_requires_reception_and_explicit_user_scope(workspace, monkeypatch):
     from app.services import reception_accounting as service
-    client, _ = workspace
+    client, session = workspace
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="101", status="active"))
+        db.commit()
     key = "a9b8c7d6e5f4g3h2j1k0m9n8p7q6r5s4"
     monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_ENABLED", "true")
     monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_USER_IDS", "1,3")
     monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_URL", "https://accounting.example.test/api/integrations/reception/daily-cash")
     monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_KEY", key)
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_TRUSTED_HOSTS", "accounting.example.test")
     monkeypatch.setattr(service, "utc_now", lambda: NOW)
     calls = []
     data = {"business_date": NOW.astimezone(service.PROPERTY_TIMEZONE).date().isoformat(),
             "currency": "PHP", "opening_ledger": "100.0000", "counted_cash": "120.0000",
-            "variance": "-2.0000", "retrieved_at": NOW.isoformat(), "bank_detail": "private"}
+            "variance": "-2.0000", "retrieved_at": NOW.isoformat(), "source_updated_at": NOW.isoformat(), "bank_detail": "private"}
     monkeypatch.setattr(service, "_fetch", lambda url, credential: calls.append(url) or data)
     sign_in(client, 3)
     assert client.get("/api/reception").status_code == 403
@@ -282,3 +286,56 @@ def test_work_sessions_named_idempotent_and_isolated(workspace, monkeypatch):
     sign_in(client, 1)
     next_start = {**late_request, "previous_session_id": opened["id"]}
     assert client.post("/api/reception/work-session/start", json=next_start, headers=headers).status_code == 200
+
+
+def test_drawer_summary_requires_named_reception_and_does_not_forward_private_fields(workspace, monkeypatch):
+    from app.services import reception_accounting as service
+    client, session = workspace
+    key = "a9b8c7d6e5f4g3h2j1k0m9n8p7q6r5s4"
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_DRAWER_SUMMARY_ENABLED", "true")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_DRAWER_SUMMARY_USER_IDS", "1,3")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_DRAWER_SUMMARY_URL", "https://accounting.example.test/api/integrations/reception/daily-drawer-summary")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_TRUSTED_HOSTS", "accounting.example.test")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_KEY", key)
+    monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    calls = []
+    data = {"business_date": NOW.astimezone(service.PROPERTY_TIMEZONE).date().isoformat(),
+            "currency": "PHP", "opening_ledger": "100.0000", "money_in": "20.0000",
+            "money_out": "5.0000", "transfer_in": "0.0000", "transfer_out": "10.0000",
+            "expected_cash": "105.0000", "reconciliation_status": "missing",
+            "counted_cash": None, "variance": None, "source_updated_at": None,
+            "retrieved_at": NOW.isoformat(), "bank_detail": "private"}
+    monkeypatch.setattr(service, "_fetch", lambda url, credential: calls.append(url) or data)
+    sign_in(client, 3)
+    assert client.get("/api/reception").status_code == 403
+    sign_in(client, 2)
+    assert client.get("/api/reception?employee_id=1").json()["accounting_drawer_summary"] is None
+    assert calls == []
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["accounting_drawer_summary"] is None
+    assert calls == []
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="EMP-NOT-CANONICAL", status="active"))
+        db.commit()
+    assert client.get("/api/reception").json()["accounting_drawer_summary"] is None
+    with session() as db:
+        db.query(ExternalUserIdentity).filter_by(user_id=1).one().status = "inactive"
+        db.commit()
+    assert client.get("/api/reception").json()["accounting_drawer_summary"] is None
+    with session() as db:
+        db.add_all([ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="101", status="active"), ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="102", status="active")])
+        db.commit()
+    assert client.get("/api/reception").json()["accounting_drawer_summary"] is None
+    assert calls == []
+    with session() as db:
+        db.query(ExternalUserIdentity).filter_by(external_user_id="102").one().status = "inactive"
+        db.commit()
+    response = client.get("/api/reception?employee_id=2")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    result = response.json()
+    assert result["accounting_drawer_summary"]["expected_cash"] == "105.0000"
+    assert result["accounting_drawer_summary"]["counted_cash"] is None
+    assert result["accounting_cash"] is None
+    assert "bank_detail" not in response.text and key not in response.text
+    assert len(calls) == 1

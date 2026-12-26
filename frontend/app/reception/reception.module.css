@@ -168,3 +168,7 @@
 @media (max-width: 700px) {
   .ownerPanel { order: 2; max-width: 100%; }
 }
+
+/* Populated cash card remains legible in the 125% desktop layout. */
+.drawerRows .line { padding-block: .24rem; }
+.drawerNote { margin-top: .35rem; line-height: 1.25; }

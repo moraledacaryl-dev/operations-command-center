@@ -99,6 +99,7 @@ async function fixture(page: Page) {
   return {
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
+    setDrawerSummary: (summary: ReceptionSnapshot["accounting_drawer_summary"]) => { snapshot = { ...snapshot, accounting_drawer_summary: summary }; },
     loseInventory: () => { inventoryOutage = true; },
     deny: () => { denied = true; },
     fail: () => { outage = true; },
@@ -312,4 +313,51 @@ test('named work session records opening then closes and signs out, without conf
   await page.getByRole('button', {name:'Close work session and sign out'}).click();
   await expect(page).toHaveURL(/\/login$/);
   expect(data.logoutCalls()).toBe(1);
+});
+
+test('drawer summary shows current drawer movements and never implies sales, online totals or a physical count', async ({ page }) => {
+  const data = await fixture(page);
+  await page.setViewportSize({ width: 1536, height: 864 });
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const fresh: NonNullable<ReceptionSnapshot['accounting_drawer_summary']> = {
+    business_date: '2026-12-22', currency: 'PHP', opening_ledger: '120.0000',
+    money_in: '67.0000', money_out: '12.0000', transfer_in: '3.0000', transfer_out: '8.0000',
+    expected_cash: '170.0000', reconciliation_status: 'missing',
+    counted_cash: null, variance: null, source_updated_at: null,
+    fetched_at: '2026-12-22T00:42:00Z', retrieved_at: '2026-12-22T00:42:00Z',
+  };
+  data.setDrawerSummary(fresh);
+  await page.goto('/reception');
+  const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Daily Transactions', exact: true }) });
+  await expect(card.getByText('₱120.00 / ₱170.00')).toBeVisible();
+  await expect(card.getByText('₱67.00 / ₱12.00')).toBeVisible();
+  await expect(card.getByText('₱3.00 / ₱8.00')).toBeVisible();
+  await expect(card.getByText('Counted cash / variance').locator('..')).toContainText('Not counted');
+  await expect(card.getByText(/not sales. Online & physical opening unavailable/)).toBeVisible();
+  // Verify the extra detail still fits the 125%-scaled workstation.
+  const box = await card.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(864);
+  expect(await card.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+
+  data.setDrawerSummary({...fresh, reconciliation_status:'closed', counted_cash:'0.0000',
+    variance:'-170.0000', source_updated_at:fresh.fetched_at});
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱0.00 / −₱170.00')).toBeVisible();
+  expect(await card.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+  data.setDrawerSummary({...fresh, reconciliation_status:'ambiguous'});
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('Counted cash / variance').locator('..')).toContainText('Unavailable');
+  data.setDrawerSummary({...fresh, fetched_at:'2026-12-22T00:38:00Z'});
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱120.00 / ₱170.00')).toHaveCount(0);
+  data.setDrawerSummary({...fresh, business_date:'2026-12-21'});
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱120.00 / ₱170.00')).toHaveCount(0);
+  data.setDrawerSummary(fresh);
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱120.00 / ₱170.00')).toBeVisible();
+  data.setDrawerSummary(null);
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱120.00 / ₱170.00')).toHaveCount(0);
 });
