@@ -176,3 +176,32 @@ def test_recent_reports_include_accounting_local_bookings(workspace):
     result = client.get("/api/reception").json()["bookings"]
     assert result["arrivals"] is None
     assert result["checkouts"] == 1
+
+
+def test_cash_requires_reception_and_explicit_user_scope(workspace, monkeypatch):
+    from app.services import reception_accounting as service
+    client, _ = workspace
+    key = "a9b8c7d6e5f4g3h2j1k0m9n8p7q6r5s4"
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_ENABLED", "true")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_USER_IDS", "1,3")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_URL", "https://accounting.example.test/api/integrations/reception/daily-cash")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_KEY", key)
+    monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    calls = []
+    data = {"business_date": NOW.astimezone(service.PROPERTY_TIMEZONE).date().isoformat(),
+            "currency": "PHP", "opening_ledger": "100.0000", "counted_cash": "120.0000",
+            "variance": "-2.0000", "retrieved_at": NOW.isoformat(), "bank_detail": "private"}
+    monkeypatch.setattr(service, "_fetch", lambda url, credential: calls.append(url) or data)
+    sign_in(client, 3)
+    assert client.get("/api/reception").status_code == 403
+    assert calls == []
+    sign_in(client, 2)
+    assert client.get("/api/reception?employee_id=1").json()["accounting_cash"] is None
+    assert calls == []
+    sign_in(client, 1)
+    response = client.get("/api/reception?employee_id=2")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json()["accounting_cash"]["counted_cash"] == "120.0000"
+    assert "bank_detail" not in response.text and key not in response.text
+    assert len(calls) == 1

@@ -136,6 +136,9 @@ export default function ReceptionPage() {
   const { snapshot, status, refresh } = useReception();
   const [sessionHint, setSessionHint] = useState<number>();
   const [now, setNow] = useState<Date | null>(null);
+  const candidateCash = snapshot?.accounting_cash;
+  const cashAge = now && candidateCash ? now.getTime() - Date.parse(candidateCash.fetched_at) : NaN;
+  const cash = cashAge >= -20_000 && cashAge < 120_000 ? candidateCash : null;
   const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [signoutError, setSignoutError] = useState(false);
@@ -260,10 +263,11 @@ export default function ReceptionPage() {
       </Card>
 
       <Card title="Daily Transactions" icon="review" actions={receptionAccountingUrl && <ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink>}>
+        {cash && <p className={styles.caption}>One closed cash reconciliation for {cash.business_date} · fetched {time.format(new Date(cash.fetched_at))}. Not a daily total.</p>}
         <dl className={styles.rows}>
-          <StatusRow label="Opening cash" value="Unavailable" />
+          <StatusRow label="Opening ledger balance" value={cash ? `${cash.currency} ${cash.opening_ledger}` : 'Unavailable'} />
           <StatusRow label="Cash and online collections" value="Unavailable" />
-          <StatusRow label="Closing cash and variance" value="Unavailable" />
+          <StatusRow label="Counted cash and variance" value={cash ? `${cash.currency} ${cash.counted_cash} / ${cash.variance}` : 'Unavailable'} />
         </dl>
       </Card>
 

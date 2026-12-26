@@ -79,6 +79,7 @@ async function fixture(page: Page) {
     return route.fulfill({ json: { departments: user.departments, items: [], has_more: false, unread_count: 0 } });
   });
   return {
+    setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
     loseInventory: () => { inventoryOutage = true; },
     deny: () => { denied = true; },
     fail: () => { outage = true; },
@@ -238,4 +239,34 @@ test('Accounting booking figures are explicitly partial reports', async ({ page 
   await expect(page.getByText('Reported arrivals')).toBeVisible();
   await expect(page.getByText('Reported checkouts')).toBeVisible();
   await expect(page.getByText(/Last Accounting report received/)).toBeVisible();
+});
+
+test('restricted cash shows only fresh data and clears on unavailable or failure', async ({ page }) => {
+  const data = await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const fresh = { business_date: '2026-12-22', currency: 'PHP', opening_ledger: '100.00', counted_cash: '120.00', variance: '20.00', fetched_at: '2026-12-22T00:42:00Z' };
+  data.setCash(fresh);
+  await page.goto('/reception');
+  const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Daily Transactions', exact: true }) });
+  await expect(card.getByText('PHP 100.00')).toBeVisible();
+  await expect(card.getByText('PHP 120.00 / 20.00')).toBeVisible();
+  await expect(card.getByText(/One closed cash reconciliation/)).toBeVisible();
+  await expect(card.getByText('Cash and online collections').locator('..')).toContainText('Unavailable');
+  data.setCash(null);
+  await page.getByRole('button', { name: 'Refresh Operations' }).click();
+  await expect(card.getByText('PHP 100.00')).toHaveCount(0);
+  await expect(card.getByText('Opening ledger balance').locator('..')).toContainText('Unavailable');
+  data.setCash(fresh);
+  await page.getByRole("button", { name: "Refresh Operations" }).click();
+  await expect(card.getByText("PHP 100.00")).toBeVisible();
+  data.setCash({ ...fresh, fetched_at: '2026-12-22T00:39:00Z' });
+  await page.getByRole('button', { name: 'Refresh Operations' }).click();
+  await expect(card.getByText('PHP 120.00 / 20.00')).toHaveCount(0);
+  data.setCash(fresh);
+  await page.getByRole('button', { name: 'Refresh Operations' }).click();
+  await expect(card.getByText('PHP 100.00')).toBeVisible();
+  data.fail();
+  await page.getByRole('button', { name: 'Refresh Operations' }).click();
+  await expect(page.getByRole('heading', { name: 'Reception data is unavailable' })).toBeVisible();
+  await expect(page.getByText('PHP 100.00')).toHaveCount(0);
 });

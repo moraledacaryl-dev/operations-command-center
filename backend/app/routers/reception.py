@@ -11,6 +11,7 @@ from ..clock import as_utc, utc_now
 from ..database import get_db
 from ..integration_models import AccountingRoomBooking
 from ..services.accounting_room_workflow import ACTIVE
+from ..services.reception_accounting import cash_snapshot
 from .api import require_user
 from .delivery_receiver_grants import current_receiver
 from .housekeeping import _frontdesk, list_turnovers
@@ -91,6 +92,7 @@ def reception(user: models.User = Depends(require_user), db: Session = Depends(g
         "read_at": now,
         "front_desk_id": front_desk_id,
         "bookings": booking_updates(db, now),
+        "accounting_cash": cash_snapshot(user.id),
         "housekeeping": housekeeping if turnover_rows else None,
         "tasks": [{"id": task.id, "title": task.title} for task in tasks],
         "handover": {"title": handover.title, "created_at": handover.created_at} if handover else None,

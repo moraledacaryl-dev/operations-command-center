@@ -8,6 +8,7 @@ export type ReceptionSnapshot = {
     arrivals: number | null;
     checkouts: number | null;
   };
+  accounting_cash?: { business_date: string; currency: string; opening_ledger: string; counted_cash: string; variance: string; fetched_at: string } | null;
   housekeeping: { needs_cleaning: number; cleaning: number; for_inspection: number; cleared: number } | null;
   tasks: { id: number; title: string }[];
   handover: { title: string; created_at: string } | null;
