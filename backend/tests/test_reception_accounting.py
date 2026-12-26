@@ -67,3 +67,14 @@ def test_transport_does_not_follow_redirects_and_caps_response(monkeypatch):
     monkeypatch.setattr(service.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(huge), **kw))
     with pytest.raises(ValueError):
         service._fetch(URL, KEY)
+
+def test_negative_count_is_held_but_zero_is_valid(monkeypatch):
+    configure(monkeypatch)
+    data = payload()
+    monkeypatch.setattr(service, "_fetch", lambda url, key: data)
+    data["counted_cash"] = "-0.0001"
+    assert service.cash_snapshot(1) is None
+    data["counted_cash"] = "0.0000"
+    result = service.cash_snapshot(1)
+    assert result["counted_cash"] == "0.0000"
+    assert result["variance"] == "-2.0000"

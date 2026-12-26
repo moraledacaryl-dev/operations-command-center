@@ -3,6 +3,7 @@ import json
 import os
 import re
 from datetime import datetime, timezone
+from decimal import Decimal
 from urllib.parse import urlsplit
 
 import httpx
@@ -51,6 +52,8 @@ def cash_snapshot(user_id: int):
         if not isinstance(currency, str) or not CURRENCY.fullmatch(currency):
             return None
         if any(not isinstance(data.get(name), str) or not AMOUNT.fullmatch(data[name]) for name in names):
+            return None
+        if Decimal(data["counted_cash"]) < 0:
             return None
         retrieved = datetime.fromisoformat(data["retrieved_at"])
         if retrieved.tzinfo is None or abs((now - retrieved.astimezone(timezone.utc)).total_seconds()) > 60:

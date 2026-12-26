@@ -42,7 +42,7 @@ These shortcuts do not change data synchronization or enable held panel metrics.
 
 ## Optional restricted Accounting cash view
 
-Both sides default to off. Accounting offers a read-only, minimal view of exactly one closed reconciliation for the current business date and one configured active cash drawer. It returns opening ledger balance, counted cash and variance, currency and timestamps; it is not a daily total or a live collections figure. No guest, bank, payroll, notes or automatic postings are included. Missing, open, ambiguous or invalid data is unavailable rather than zero.
+Both sides default to off. Accounting offers a read-only, minimal view of exactly one closed reconciliation for the current business date and one configured active cash drawer. It returns opening ledger balance, counted cash and variance, currency and timestamps; it is not a daily total or a live collections figure. No guest, bank, payroll, notes or automatic postings are included. Missing, open, ambiguous or invalid data is unavailable rather than zero. A negative counted cash value is invalid; zero remains valid.
 
 Accounting server configuration: `ACCOUNTING_RECEPTION_CASH_ENABLED`, `ACCOUNTING_RECEPTION_CASH_ACCOUNT_ID`, and a dedicated `ACCOUNTING_RECEPTION_CASH_KEY`. Operations server configuration: `RECEPTION_ACCOUNTING_CASH_ENABLED`, `RECEPTION_ACCOUNTING_CASH_USER_IDS` (explicit comma-separated Operations user IDs), `RECEPTION_ACCOUNTING_CASH_URL` (trusted HTTPS endpoint ending in `/integrations/reception/daily-cash`), and the matching `RECEPTION_ACCOUNTING_CASH_KEY`. These are server-only; do not put secrets in frontend variables or version control. No values are provisioned by this change.
 
