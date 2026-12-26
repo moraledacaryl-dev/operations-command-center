@@ -8,7 +8,7 @@ from sqlalchemy import exists, func, insert, literal, select
 from sqlalchemy.exc import IntegrityError
 
 from .. import models
-from ..integration_models import ExternalUserIdentity
+from .reception_source_identity import canonical_staff_id
 from ..clock import utc_now
 from ..routers.housekeeping import _frontdesk
 
@@ -98,9 +98,7 @@ def start(db, user, payload: StartSession):
         raise HTTPException(409, "A work session is already open. Refresh first.")
     if payload.previous_session_id != _latest_id(db, user.id):
         raise HTTPException(409, "Work session history changed. Refresh first.")
-    identity = db.query(ExternalUserIdentity.external_user_id).filter_by(
-        user_id=user.id, source_app="hidden_oasis_staff_payroll", status="active",
-    ).limit(2).all()
+    identity = canonical_staff_id(db, user.id)
     table = models.ReceptionWorkSession.__table__
     latest = select(func.max(table.c.id)).where(table.c.user_id == user.id).scalar_subquery()
     no_open = ~exists(select(table.c.id).where(table.c.user_id == user.id, table.c.ended_at.is_(None)))
@@ -110,7 +108,7 @@ def start(db, user, payload: StartSession):
     # and an intervening open+close must still invalidate this stale request.
     values = select(
         literal(user.id), literal(user.name), literal(department_id),
-        literal(identity[0][0] if len(identity) == 1 else None, type_=table.c.staff_source_id.type),
+        literal(identity, type_=table.c.staff_source_id.type),
         literal(request_id), literal(utc_now(), type_=table.c.started_at.type),
     ).where(no_open, same_history)
     try:

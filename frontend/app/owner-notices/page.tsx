@@ -1,14 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { OwnerNoticeInbox, useOwnerNoticeInbox } from '@/components/OwnerNoticeInbox';
 import { Top } from '@/components/Top';
-import { api, type Entity } from '@/lib/api';
+import { api, ApiError, type Entity } from '@/lib/api';
+import { useLatestRequest } from '@/lib/operation-hooks';
 import type { ManagedNotices, NoticeAudience } from '@/lib/owner-notices';
 import { formatPropertyDateTime } from '@/lib/property-dates';
 
-function OwnerNoticeManager() {
+function OwnerNoticeManager({ onAccessLost }: { onAccessLost: () => void }) {
   const [options, setOptions] = useState<NoticeAudience | null>(null);
   const [page, setPage] = useState<ManagedNotices | null>(null);
   const [before, setBefore] = useState<number | undefined>();
@@ -16,34 +17,70 @@ function OwnerNoticeManager() {
   const [tracking, setTracking] = useState('none');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [historyError, setHistoryError] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const busyRef = useRef(false);
+  const beginHistoryRequest = useLatestRequest();
 
   useEffect(() => {
     let live = true;
     api.ownerNoticeAudiences().then(data => { if (live) setOptions(data); })
-      .catch(() => { if (live) setError('Recipient options could not be loaded.'); });
+      .catch(cause => {
+        if (!live) return;
+        if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) onAccessLost();
+        else setError('Recipient options could not be loaded.');
+      });
     return () => { live = false; };
-  }, []);
+  }, [onAccessLost]);
+
+  const refreshHistory = useCallback(async (cursor?: number) => {
+    const request = beginHistoryRequest();
+    setRefreshing(true);
+    try {
+      const data = await api.managedNotices(cursor);
+      if (!request.isCurrent()) return;
+      setPage(data);
+      setHistoryError(false);
+    } catch (cause) {
+      if (!request.isCurrent()) return;
+      // Do not keep potentially private or stale response history on a failed read.
+      setPage(null);
+      setHistoryError(true);
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) onAccessLost();
+    } finally {
+      if (request.isCurrent()) setRefreshing(false);
+    }
+  }, [beginHistoryRequest, onAccessLost]);
 
   useEffect(() => {
-    let live = true;
     setPage(null);
-    api.managedNotices(before).then(data => { if (live) setPage(data); })
-      .catch(() => { if (live) setError('Notice history could not be loaded.'); });
-    return () => { live = false; };
-  }, [before]);
+    void refreshHistory(before);
+    const refreshVisible = () => {
+      if (!document.hidden && !busyRef.current) void refreshHistory(before);
+    };
+    const timer = window.setInterval(refreshVisible, 30_000);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
+  }, [before, refreshHistory]);
 
   async function change(action: () => Promise<unknown>, message: string, firstPage = false) {
     if (busyRef.current) return;
     busyRef.current = true;
+    // An older poll must not overwrite the post-mutation history.
+    beginHistoryRequest();
+    setRefreshing(false);
     setBusy(true);
     setError('');
     try {
       await action();
       if (firstPage) setBefore(undefined);
-      setPage(await api.managedNotices(firstPage ? undefined : before));
+      await refreshHistory(firstPage ? undefined : before);
     } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : message);
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) onAccessLost();
+      else setError(cause instanceof Error && cause.message ? cause.message : message);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -117,12 +154,18 @@ function OwnerNoticeManager() {
     </section>
     <section className="panel">
       <h2>Notice history</h2>
+      <div className="toolbar">
+        <button type="button" className="btn secondary" disabled={busy || refreshing}
+          onClick={() => void refreshHistory(before)}>Refresh responses</button>
+        <small>Updates automatically while this page is open.</small>
+      </div>
+      {historyError && <p role="alert">Could not load the latest responses. Try refreshing.</p>}
       {page && !page.items.length && <p>No notices published.</p>}
       {page?.items.map(notice => <details key={notice.id} className="panel">
-        <summary><strong>{notice.title}</strong> · {notice.status} · {notice.target_label} · {notice.recipients.length} recipients</summary>
+        <summary><strong>{notice.title}</strong> · {notice.status} · {notice.target_label} · {notice.recipients.length} recipients · {notice.recipients.some(recipient => recipient.seen_at)
+          ? `${notice.recipients.filter(recipient => recipient.seen_at).length} seen` : 'Not yet acknowledged'}</summary>
         <p>{notice.message}</p>
         <p>Expires {formatPropertyDateTime(notice.expires_at)}{notice.archived_at && ` · Archived ${formatPropertyDateTime(notice.archived_at)}`}</p>
-        {!notice.recipients.some(recipient => recipient.seen_at) && <p>Not yet acknowledged</p>}
         <ul>
           {notice.recipients.map(recipient => <li key={recipient.user_id}>
             {recipient.seen_at ? <>Seen by {recipient.seen_name ?? recipient.name} · {formatPropertyDateTime(recipient.seen_at)}
@@ -137,8 +180,8 @@ function OwnerNoticeManager() {
           onClick={() => void change(() => api.archiveOwnerNotice(notice.id), 'Could not archive the notice.')}>Archive notice</button>}
       </details>)}
       <div className="toolbar">
-        {before && <button type="button" className="btn secondary" onClick={() => setBefore(undefined)}>Newest notices</button>}
-        {page?.next_before_id && <button type="button" className="btn secondary" onClick={() => setBefore(page.next_before_id ?? undefined)}>Older notices</button>}
+        {before && <button type="button" className="btn secondary" disabled={busy} onClick={() => setBefore(undefined)}>Newest notices</button>}
+        {page?.next_before_id && <button type="button" className="btn secondary" disabled={busy} onClick={() => setBefore(page.next_before_id ?? undefined)}>Older notices</button>}
       </div>
     </section>
   </>;
@@ -158,18 +201,41 @@ function EmployeePicker({ label, name, options }: { label: string; name: string;
 export default function OwnerNoticesPage() {
   const [user, setUser] = useState<Entity | null>(null);
   const [failed, setFailed] = useState(false);
+  const startIdentityRequest = useLatestRequest();
+  const accessLost = useCallback(() => {
+    startIdentityRequest();
+    setUser(null);
+    setFailed(true);
+  }, [startIdentityRequest]);
   useEffect(() => {
-    let live = true;
-    api.me().then(data => { if (live) setUser(data); }).catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, []);
+    const verify = () => {
+      // Shared workstation: hide the previous person's history immediately.
+      setUser(null);
+      setFailed(false);
+      const request = startIdentityRequest();
+      api.me().then(data => {
+        if (request.isCurrent()) setUser(data);
+      }).catch(() => { if (request.isCurrent()) setFailed(true); });
+    };
+    const sessionChanged = (event: StorageEvent) => {
+      if (event.key === 'cc_user' || event.key === null) verify();
+    };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) verify(); };
+    verify();
+    window.addEventListener('storage', sessionChanged);
+    window.addEventListener('pageshow', restore);
+    return () => {
+      window.removeEventListener('storage', sessionChanged);
+      window.removeEventListener('pageshow', restore);
+    };
+  }, [startIdentityRequest]);
   const inbox = useOwnerNoticeInbox(user?.id);
   const canPublish = user?.role === 'owner';
 
   return <div className="ops-module">
     <Top title="From the Owner" right={<Link href="/reception" className="btn secondary">Reception</Link>} />
     {failed && <p role="alert">Your account could not be verified.</p>}
-    {canPublish && <OwnerNoticeManager />}
+    {user && canPublish && <OwnerNoticeManager key={user.id} onAccessLost={accessLost} />}
     {user && <section className="panel"><h2>My inbox</h2><OwnerNoticeInbox {...inbox} /></section>}
   </div>;
 }

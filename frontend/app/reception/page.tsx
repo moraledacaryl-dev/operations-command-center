@@ -7,13 +7,15 @@ import { Icon, type IconName } from '@/components/Icon';
 import { OwnerNoticeInbox, useOwnerNoticeInbox } from '@/components/OwnerNoticeInbox';
 import { api, ApiError } from '@/lib/api';
 import { useLatestRequest } from '@/lib/operation-hooks';
-import { formatPropertyDateTime } from '@/lib/property-dates';
-import type { ReceptionSnapshot } from '@/lib/reception';
+import { formatPropertyDateTime, propertyDateInput } from '@/lib/property-dates';
+import type { ReceptionDrawerSummary, ReceptionSnapshot } from '@/lib/reception';
+import { freshReceptionSource, ReceptionDepartmentDetails, ReceptionStaffDetails } from './source-details';
 import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
 import styles from './reception.module.css';
 
 const REFRESH_MS = 60_000;
 // Enable each shortcut only after Reception access to its destination is verified.
+const receptionBeds24Url = process.env.NEXT_PUBLIC_RECEPTION_BEDS24_LINK_ENABLED === 'true' ? 'https://beds24.com/control2.php' : undefined;
 const receptionAccountingUrl = process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL : undefined;
 const receptionPosUrl = process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_POS_APP_URL : undefined;
 const receptionStaffUrl = process.env.NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_STAFF_PAYROLL_APP_URL : undefined;
@@ -132,14 +134,55 @@ function StatusRow({ label, value }: { label: string; value: ReactNode }) {
   return <div className={styles.line}><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
+function freshAccounting<T extends { business_date: string; currency: string; fetched_at: string }>(
+  candidate: T | null | undefined, ready: Date | null,
+): T | null {
+  if (!candidate || !ready || candidate.currency !== 'PHP') return null;
+  // Use the current browser time, not a clock tick from before the request.
+  const current = new Date();
+  const age = current.getTime() - Date.parse(candidate.fetched_at);
+  return age >= 0 && age < 120_000 && propertyDateInput(current.toISOString()) === candidate.business_date
+    ? candidate : null;
+}
+
+function drawerAmount(value: string): string {
+  // Present exact decimal strings with familiar pesos; never convert to float.
+  const negative = value.startsWith('-');
+  const [whole, fraction = ''] = (negative ? value.slice(1) : value).split('.');
+  const decimals = fraction.replace(/0+$/, '').padEnd(2, '0');
+  return `${negative ? '−' : ''}₱${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${decimals}`;
+}
+
+function DrawerSummary({ summary }: { summary: ReceptionDrawerSummary }) {
+  const countAvailable = summary.reconciliation_status === 'closed' &&
+    summary.counted_cash !== null && summary.variance !== null;
+  const countStatus = summary.reconciliation_status === 'missing' ? 'Not counted' :
+    ['open', 'counted', 'reviewed', 'discrepancy_flagged'].includes(summary.reconciliation_status) ?
+      'Not closed' : 'Unavailable';
+  const pair = (first: string, second: string) => `${drawerAmount(first)} / ${drawerAmount(second)}`;
+  return <>
+    <p className={styles.caption}>Reception drawer · updated {time.format(new Date(summary.fetched_at))}</p>
+    <dl className={`${styles.rows} ${styles.drawerRows}`}>
+      <StatusRow label="Opening / expected ledger" value={pair(summary.opening_ledger, summary.expected_cash)} />
+      <StatusRow label="Money in / out" value={pair(summary.money_in, summary.money_out)} />
+      <StatusRow label="Transfers in / out" value={pair(summary.transfer_in, summary.transfer_out)} />
+      <StatusRow label="Counted cash / variance" value={countAvailable
+        ? pair(summary.counted_cash!, summary.variance!) : countStatus} />
+    </dl>
+    <p className={`${styles.note} ${styles.drawerNote}`}>Drawer movement, not sales. Online &amp; physical opening unavailable.</p>
+  </>;
+}
+
 export default function ReceptionPage() {
   const { snapshot, status, refresh } = useReception();
   const [sessionHint, setSessionHint] = useState<number>();
   const [now, setNow] = useState<Date | null>(null);
-  const candidateCash = snapshot?.accounting_cash;
-  const cashAge = now && candidateCash ? now.getTime() - Date.parse(candidateCash.fetched_at) : NaN;
-  const cash = cashAge >= -20_000 && cashAge < 120_000 ? candidateCash : null;
-  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | null>(null);
+  const cash = freshAccounting(snapshot?.accounting_cash, now);
+  const drawerSummary = freshAccounting(snapshot?.accounting_drawer_summary, now);
+  const posSummary = freshReceptionSource(snapshot?.pos_summary, now);
+  const staffing = freshReceptionSource(snapshot?.staffing, now);
+  const scheduledNames = Array.from(new Set(staffing?.schedule.shifts_today?.filter(s => s.scheduled_now).map(s => s.display_name) ?? []));
+  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | 'departments' | 'staff' | null>(null);
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
   const shiftRequest = useRef<string | null>(null);
@@ -213,7 +256,7 @@ export default function ReceptionPage() {
   useEffect(() => {
     if (visibleEmployeeId.current !== employee?.id) {
       visibleEmployeeId.current = employee?.id;
-      setDrawer(current => current === 'start' || current === 'end' ? null : current);
+      setDrawer(current => current === 'start' || current === 'end' || current === 'staff' || current === 'departments' ? null : current);
       setFirstReview(false);
       setSecondReview(false);
       setHandoverNote('');
@@ -270,6 +313,11 @@ export default function ReceptionPage() {
   }
 
   const lastBookingUpdate = snapshot?.bookings.last_update_at;
+  const bookingTime = (value: string) => now && propertyDateInput(value) === propertyDateInput(now.toISOString())
+    ? time.format(new Date(value)) : formatPropertyDateTime(value);
+  const candidateEvidence = snapshot?.booking_source_evidence;
+  const evidenceAge = now && candidateEvidence ? now.getTime() - Date.parse(candidateEvidence.fetched_at) : NaN;
+  const bookingEvidence = evidenceAge >= -20_000 && evidenceAge < 120_000 ? candidateEvidence : null;
   const housekeeping = snapshot?.housekeeping;
   const loadedAt = snapshot?.read_at;
   return <main className={styles.page} id="workspace-main" tabIndex={-1}>
@@ -315,16 +363,23 @@ export default function ReceptionPage() {
     </div>
 
     {snapshot ? <div className={styles.grid}>
-            <Card title="Rooms & Guests" icon="rooms" actions={<><ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink><RouteLink href="/housekeeping">Room readiness</RouteLink></>}>
+            <Card title="Rooms & Guests" icon="rooms" actions={<><ExternalLink href={receptionBeds24Url}>Open Beds24</ExternalLink><RouteLink href="/housekeeping">Room readiness</RouteLink></>}>
         <p className={styles.caption}>Recent Accounting reports for today · not a full schedule</p>
         <dl className={styles.metrics}>
           <Metric label="Reported arrivals" value={snapshot.bookings.arrivals} />
           <Metric label="Reported checkouts" value={snapshot.bookings.checkouts} />
           <Metric label="In-house guests" value={null} />
         </dl>
-        <p className={styles.note}>{lastBookingUpdate
-          ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last Accounting report received {formatPropertyDateTime(lastBookingUpdate)}.</>
+        <p className={`${styles.note} ${styles.bookingNote}`}>{lastBookingUpdate
+          ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last Accounting report received {bookingTime(lastBookingUpdate)}.</>
           : 'Accounting reports unavailable.'}</p>
+        {bookingEvidence && <p className={`${styles.note} ${styles.bookingNote}`}>
+          {bookingEvidence.latest_linked_successful_mirror_at
+            ? <>Last linked booking sync: {bookingTime(bookingEvidence.latest_linked_successful_mirror_at)}. </>
+            : 'No verified linked booking sync time. '}
+          {bookingEvidence.latest_mapped_error_attempt_at && <>A mapped sync error was recorded {bookingTime(bookingEvidence.latest_mapped_error_attempt_at)}. </>}
+          Full schedule and live source status unverified.
+        </p>}
       </Card>
 
       <Card title="My Shift" icon="shift" actions={<>
@@ -350,12 +405,14 @@ export default function ReceptionPage() {
       </Card>
 
       <Card title="Daily Transactions" icon="review" actions={receptionAccountingUrl && <ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink>}>
+        {drawerSummary ? <DrawerSummary summary={drawerSummary} /> : <>
         {cash && <p className={styles.caption}>One closed cash reconciliation for {cash.business_date} · fetched {time.format(new Date(cash.fetched_at))}. Not a daily total.</p>}
         <dl className={styles.rows}>
           <StatusRow label="Opening ledger balance" value={cash ? `${cash.currency} ${cash.opening_ledger}` : 'Unavailable'} />
           <StatusRow label="Cash and online collections" value="Unavailable" />
           <StatusRow label="Counted cash and variance" value={cash ? `${cash.currency} ${cash.counted_cash} / ${cash.variance}` : 'Unavailable'} />
         </dl>
+        </>}
       </Card>
 
       <Card title="Live Departments" icon="health" actions={<>
@@ -372,15 +429,27 @@ export default function ReceptionPage() {
           <Metric label="Cleared" value={housekeeping?.cleared} />
         </dl>
         <dl className={styles.rows}>
-          <StatusRow label="Kitchen, café & bar tickets" value="Unavailable" />
+          <StatusRow label="Kitchen, café & bar tickets" value={posSummary
+            ? <button type="button" className={styles.summaryButton} onClick={() => setDrawer('departments')} aria-label="View department tickets">
+              {posSummary.stations.kitchen.active_orders} / {posSummary.stations.cafe.active_orders} / {posSummary.stations.bar.active_orders} orders
+            </button>
+            : 'Unavailable'} />
           {snapshot.can_receive && <StatusRow label="Expected deliveries" value={deliveryCount ?? 'Unavailable'} />}
         </dl>
       </Card>
 
       <Card title="Staff On Duty" icon="guests" actions={receptionStaffUrl && <ExternalLink href={receptionStaffUrl}>Open Staff & Payroll</ExternalLink>}>
         <dl className={styles.rows}>
-          <StatusRow label="Today’s schedule" value="Unavailable" />
-          <StatusRow label="Actual clock-ins" value="Unavailable" />
+          <StatusRow label="Today’s schedule" value={staffing?.schedule.shifts_today
+            ? <><button type="button" className={styles.summaryButton} onClick={() => setDrawer('staff')} aria-label="View published schedule">
+                {staffing.schedule.state === 'partial' ? 'Partial schedule' : `${staffing.schedule.scheduled_now_count} scheduled now`}
+              </button>
+              {scheduledNames.length > 0 && <small className={styles.truncate}>{scheduledNames.slice(0, 2).join(', ')}{scheduledNames.length > 2 ? ' + more' : ''}</small>}
+            </>
+            : 'Unavailable'} />
+          <StatusRow label="Approved attendance records" value={staffing?.attendance.records
+            ? <button type="button" className={styles.summaryButton} onClick={() => setDrawer('staff')} aria-label="View recorded attendance">{staffing.attendance.recorded_people} with records</button>
+            : 'Unverified'} />
         </dl>
       </Card>
     </div> : <div className={styles.message}>
@@ -392,6 +461,12 @@ export default function ReceptionPage() {
       <RouteLink href="/">Operations home</RouteLink>
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
+    <Drawer item={drawer === 'departments' && snapshot ? {} : null} title="Department ticket counts" onClose={() => setDrawer(null)} showSupplemental={false}>
+      <ReceptionDepartmentDetails summary={posSummary} />
+    </Drawer>
+    <Drawer item={drawer === 'staff' && snapshot ? {} : null} title="Schedule and attendance" onClose={() => setDrawer(null)} showSupplemental={false}>
+      <ReceptionStaffDetails staffing={staffing} />
+    </Drawer>
     <Drawer item={drawer === 'notices' && status !== 'denied' ? {} : null} title="From the Owner" onClose={() => setDrawer(null)} showSupplemental={false}>
       {employee?.role === 'owner' && <RouteLink href="/owner-notices">Publish and review notices</RouteLink>}
       <OwnerNoticeInbox {...ownerInbox} />

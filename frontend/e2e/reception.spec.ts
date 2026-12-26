@@ -99,7 +99,10 @@ async function fixture(page: Page) {
   return {
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     replaceShift: () => { snapshot = {...snapshot,work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62}}; },
+    setBookingEvidence: (evidence: ReceptionSnapshot["booking_source_evidence"]) => { snapshot = { ...snapshot, booking_source_evidence: evidence }; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
+    setSources: (pos: ReceptionSnapshot['pos_summary'], staffing: ReceptionSnapshot['staffing']) => { snapshot = {...snapshot, pos_summary: pos, staffing}; },
+    setDrawerSummary: (summary: ReceptionSnapshot["accounting_drawer_summary"]) => { snapshot = { ...snapshot, accounting_drawer_summary: summary }; },
     loseInventory: () => { inventoryOutage = true; },
     deny: () => { denied = true; },
     fail: () => { outage = true; },
@@ -233,7 +236,7 @@ test('panel shortcuts follow verified configuration', async ({ page }) => {
   await page.goto('/reception');
   await expect(page.getByRole('heading', { name: 'Rooms & Guests', exact: true })).toBeVisible();
   const cases = [
-    ['Rooms & Guests', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL],
+    ['Rooms & Guests', 'Open Beds24', process.env.NEXT_PUBLIC_RECEPTION_BEDS24_LINK_ENABLED, 'https://beds24.com/control2.php'],
     ['Daily Transactions', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL],
     ['Breakfast', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED, process.env.NEXT_PUBLIC_POS_APP_URL],
     ['Live Departments', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED, process.env.NEXT_PUBLIC_POS_APP_URL],
@@ -338,4 +341,167 @@ test('stale shift drawer cannot close a new work session after refresh', async (
   await page.getByRole('button', {name:'Confirm closing'}).click();
   await expect(page.getByRole('alert').filter({hasText:'The work session changed'})).toBeVisible();
   expect(data.logoutCalls()).toBe(0);
+});
+
+test('booking source evidence is partial and never a complete booking or guest manifest', async ({ page }) => {
+  const data = await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  data.setBookingEvidence({
+    coverage: 'partial_mirror_evidence', complete_manifest_verified: false, source_heartbeat_at: null,
+    latest_linked_successful_mirror_at: '2026-12-22T00:31:00Z',
+    latest_mapped_error_attempt_at: '2026-12-22T00:35:00Z',
+    fetched_at: '2026-12-22T00:41:59Z',
+  });
+  await page.setViewportSize({ width: 1536, height: 864 });
+  await page.goto('/reception');
+  await expect(page.getByText(/Last linked booking sync:/)).toBeVisible();
+  await expect(page.getByText(/mapped sync error was recorded/)).toBeVisible();
+  await expect(page.getByText(/Full schedule and live source status unverified/)).toBeVisible();
+  await expect(page.getByText('In-house guests', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1536);
+  data.setBookingEvidence(null);
+  await page.getByRole('button', { name: 'Refresh Operations' }).click();
+  await expect(page.getByText(/Last linked booking sync:/)).toHaveCount(0);
+});
+
+test('actual source summaries remain separate, scoped and expire on unavailable response', async ({page}) => {
+  const data = await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const station = {active_lines: 2, active_orders: 1, line_statuses: {queued:1, acknowledged:0, in_progress:1, ready:0}};
+  const pos: NonNullable<ReceptionSnapshot['pos_summary']> = {
+    business_date: '2026-12-22', observed_at: '2026-12-22T00:41:59Z',
+    stations: {kitchen: station, cafe: station, bar: station, unclassified: station},
+    breakfast_drinks: {state: 'disabled'},
+  };
+  const identity = {display_name:'Fictional Employee', department:'Kitchen',position:'Cook'};
+  const staff: NonNullable<ReceptionSnapshot['staffing']> = {
+    business_date:'2026-12-22', observed_at:'2026-12-22T00:41:59Z',
+    schedule:{state:'published', scheduled_now_count:1, shifts_today:[
+      {...identity,scheduled_start:'2026-12-22T00:00:00Z',scheduled_end:'2026-12-22T09:00:00Z',scheduled_now:true}
+    ]},
+    attendance:{state:'records_available',recorded_people:1,physical_presence_verified:false,records:[
+      {...identity,recorded_in:'2026-12-22T00:00:00Z',recorded_out:null,record_state:'open_record'}
+    ]},
+  };
+  data.setSources(pos,staff);
+  await page.setViewportSize({width:1536,height:864});
+  await page.goto('/reception');
+  await expect(page.getByRole('button',{name:'View department tickets'})).toHaveText('1 / 1 / 1 orders');
+  await page.getByRole('button',{name:'View department tickets'}).click();
+  await expect(page.getByText('Kitchen: 1 active orders')).toBeVisible();
+  await expect(page.getByText('Drink task counts unavailable.')).toBeVisible();
+  await expect(page.getByText('Drink tasks are not the guest breakfast allowance or tomorrow’s choices.')).toBeVisible();
+  await page.getByRole('button',{name:'Close details',exact:true}).click();
+  await page.getByRole('button',{name:'View published schedule'}).click();
+  await expect(page.getByText('Fictional Employee · Scheduled now')).toBeVisible();
+  await expect(page.getByText(/Physical presence and live clock-ins are not verified/)).toBeVisible();
+  await expect(page.getByText('No recorded end. Presence unverified.')).toBeVisible();
+  await page.getByRole('button',{name:'Close details',exact:true}).click();
+  data.setSources({...pos,observed_at:'2026-12-22T00:38:00Z'},staff);
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByRole('button',{name:'View department tickets'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'View published schedule'})).toBeVisible();
+  data.setSources(pos,null);
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByRole('button',{name:'View department tickets'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'View published schedule'})).toHaveCount(0);
+});
+
+test('drawer summary shows current drawer movements and never implies sales, online totals or a physical count', async ({ page }) => {
+  const data = await fixture(page);
+  await page.setViewportSize({ width: 1536, height: 864 });
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const fresh: NonNullable<ReceptionSnapshot['accounting_drawer_summary']> = {
+    business_date: '2026-12-22', currency: 'PHP', opening_ledger: '120.0000',
+    money_in: '67.0000', money_out: '12.0000', transfer_in: '3.0000', transfer_out: '8.0000',
+    expected_cash: '170.0000', reconciliation_status: 'missing',
+    counted_cash: null, variance: null, source_updated_at: null,
+    fetched_at: '2026-12-22T00:42:00Z', retrieved_at: '2026-12-22T00:42:00Z',
+  };
+  data.setDrawerSummary(fresh);
+  await page.goto('/reception');
+  const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Daily Transactions', exact: true }) });
+  await expect(card.getByText('₱120.00 / ₱170.00')).toBeVisible();
+  await expect(card.getByText('₱67.00 / ₱12.00')).toBeVisible();
+  await expect(card.getByText('₱3.00 / ₱8.00')).toBeVisible();
+  await expect(card.getByText('Counted cash / variance').locator('..')).toContainText('Not counted');
+  await expect(card.getByText(/not sales. Online & physical opening unavailable/)).toBeVisible();
+  // Verify the extra detail still fits the 125%-scaled workstation.
+  const box = await card.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(864);
+  expect(await card.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+
+  data.setDrawerSummary({...fresh, reconciliation_status:'closed', counted_cash:'0.0000',
+    variance:'-170.0000', source_updated_at:fresh.fetched_at});
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱0.00 / −₱170.00')).toBeVisible();
+  expect(await card.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+  data.setDrawerSummary({...fresh, reconciliation_status:'ambiguous'});
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('Counted cash / variance').locator('..')).toContainText('Unavailable');
+  data.setDrawerSummary({...fresh, fetched_at:'2026-12-22T00:38:00Z'});
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱120.00 / ₱170.00')).toHaveCount(0);
+  data.setDrawerSummary({...fresh, business_date:'2026-12-21'});
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱120.00 / ₱170.00')).toHaveCount(0);
+  data.setDrawerSummary(fresh);
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱120.00 / ₱170.00')).toBeVisible();
+  data.setDrawerSummary(null);
+  await page.getByRole('button', {name:'Refresh Operations'}).click();
+  await expect(card.getByText('₱120.00 / ₱170.00')).toHaveCount(0);
+});
+
+test('fully populated named Reception dashboard fits both workstation scales without clipping', async ({page}) => {
+  const data = await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  data.enableShift();
+  data.replaceShift();
+  data.setBookingEvidence({
+    coverage:'partial_mirror_evidence', complete_manifest_verified:false, source_heartbeat_at:null,
+    latest_linked_successful_mirror_at:'2026-12-22T00:31:00Z', latest_mapped_error_attempt_at:'2026-12-22T00:35:00Z',
+    fetched_at:'2026-12-22T00:41:59Z',
+  });
+  data.setDrawerSummary({
+    business_date:'2026-12-22', currency:'PHP', opening_ledger:'100000.0000', money_in:'20000.0000', money_out:'5000.0000',
+    transfer_in:'3000.0000', transfer_out:'8000.0000', expected_cash:'110000.0000', reconciliation_status:'closed',
+    counted_cash:'109000.0000', variance:'-1000.0000', source_updated_at:'2026-12-22T00:41:00Z',
+    fetched_at:'2026-12-22T00:41:59Z', retrieved_at:'2026-12-22T00:41:59Z',
+  });
+  const station = {active_lines:15,active_orders:8,line_statuses:{queued:5,acknowledged:2,in_progress:3,ready:5}};
+  const identity = {display_name:'Fictional Long Employee Name',department:'Kitchen',position:'Cook'};
+  data.setSources({
+    business_date:'2026-12-22',observed_at:'2026-12-22T00:41:59Z',
+    stations:{kitchen:station,cafe:station,bar:station,unclassified:station},
+    breakfast_drinks:{state:'available',station:'cafe',active_tasks:12,task_statuses:{queued:5,in_progress:4,ready:3}},
+  },{
+    business_date:'2026-12-22',observed_at:'2026-12-22T00:41:59Z',
+    schedule:{state:'published',scheduled_now_count:1,shifts_today:[{...identity,scheduled_start:'2026-12-22T00:00:00Z',scheduled_end:'2026-12-22T08:00:00Z',scheduled_now:true}]},
+    attendance:{state:'records_available',recorded_people:1,physical_presence_verified:false,records:[{...identity,recorded_in:'2026-12-22T00:00:00Z',recorded_out:null,record_state:'open_record'}]},
+  });
+  await page.setViewportSize({width:1920,height:1080});
+  await page.goto('/reception');
+  await expect(page.getByText('✓ Operations opened')).toBeVisible();
+  await expect(page.getByRole('button',{name:'View department tickets'})).toBeVisible();
+  await expect(page.getByText(/Last linked booking sync:/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'View published schedule'})).toBeVisible();
+  for (const [width,height] of [[1920,1080],[1536,864]]) {
+    await page.setViewportSize({width,height});
+    const layout = await page.evaluate(() => {
+      const headings = ['Rooms & Guests','My Shift','Breakfast','Daily Transactions','Live Departments','Staff On Duty'];
+      const cards = Array.from(document.querySelectorAll('section')).filter(s => headings.includes(s.querySelector('h2')?.textContent?.trim() ?? ''));
+      return {width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight,
+        cards:cards.map(s=>({title:s.querySelector('h2')?.textContent,overflow:s.scrollHeight-s.clientHeight,bottom:s.getBoundingClientRect().bottom}))};
+    });
+    expect(layout.width).toBeLessThanOrEqual(width);
+    expect(layout.height).toBeLessThanOrEqual(height);
+    expect(layout.cards).toHaveLength(6);
+    for (const card of layout.cards) {
+      expect(card.overflow,card.title).toBeLessThanOrEqual(1);
+      expect(card.bottom,card.title).toBeLessThanOrEqual(height);
+    }
+    if (process.env.RECEPTION_SCREENSHOTS) await page.screenshot({path:`${process.env.RECEPTION_SCREENSHOTS}/reception-all-${width}.png`});
+  }
 });
