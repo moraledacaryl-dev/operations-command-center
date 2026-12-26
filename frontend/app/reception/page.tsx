@@ -9,6 +9,7 @@ import { api, ApiError } from '@/lib/api';
 import { useLatestRequest } from '@/lib/operation-hooks';
 import { formatPropertyDateTime } from '@/lib/property-dates';
 import type { ReceptionSnapshot } from '@/lib/reception';
+import { freshReceptionSource, ReceptionDepartmentDetails, ReceptionStaffDetails } from './source-details';
 import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
 import styles from './reception.module.css';
 
@@ -139,7 +140,10 @@ export default function ReceptionPage() {
   const candidateCash = snapshot?.accounting_cash;
   const cashAge = now && candidateCash ? now.getTime() - Date.parse(candidateCash.fetched_at) : NaN;
   const cash = cashAge >= -20_000 && cashAge < 120_000 ? candidateCash : null;
-  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | null>(null);
+  const posSummary = freshReceptionSource(snapshot?.pos_summary, now);
+  const staffing = freshReceptionSource(snapshot?.staffing, now);
+  const scheduledNames = [...new Set(staffing?.schedule.shifts_today?.filter(s => s.scheduled_now).map(s => s.display_name) ?? [])];
+  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | 'departments' | 'staff' | null>(null);
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
   const shiftRequest = useRef<string | null>(null);
@@ -206,7 +210,7 @@ export default function ReceptionPage() {
   useEffect(() => {
     if (visibleEmployeeId.current !== employee?.id) {
       visibleEmployeeId.current = employee?.id;
-      setDrawer(current => current === 'start' || current === 'end' ? null : current);
+      setDrawer(current => current === 'start' || current === 'end' || current === 'staff' || current === 'departments' ? null : current);
       setFirstReview(false);
       setSecondReview(false);
       setHandoverNote('');
@@ -353,15 +357,27 @@ export default function ReceptionPage() {
           <Metric label="Cleared" value={housekeeping?.cleared} />
         </dl>
         <dl className={styles.rows}>
-          <StatusRow label="Kitchen, café & bar tickets" value="Unavailable" />
+          <StatusRow label="Kitchen, café & bar tickets" value={posSummary
+            ? <button type="button" className={styles.summaryButton} onClick={() => setDrawer('departments')} aria-label="View department tickets">
+              {posSummary.stations.kitchen.active_orders} / {posSummary.stations.cafe.active_orders} / {posSummary.stations.bar.active_orders} orders
+            </button>
+            : 'Unavailable'} />
           {snapshot.can_receive && <StatusRow label="Expected deliveries" value={deliveryCount ?? 'Unavailable'} />}
         </dl>
       </Card>
 
       <Card title="Staff On Duty" icon="guests" actions={receptionStaffUrl && <ExternalLink href={receptionStaffUrl}>Open Staff & Payroll</ExternalLink>}>
         <dl className={styles.rows}>
-          <StatusRow label="Today’s schedule" value="Unavailable" />
-          <StatusRow label="Actual clock-ins" value="Unavailable" />
+          <StatusRow label="Today’s schedule" value={staffing?.schedule.shifts_today
+            ? <><button type="button" className={styles.summaryButton} onClick={() => setDrawer('staff')} aria-label="View published schedule">
+                {staffing.schedule.state === 'partial' ? 'Partial schedule' : `${staffing.schedule.scheduled_now_count} scheduled now`}
+              </button>
+              {scheduledNames.length > 0 && <small className={styles.truncate}>{scheduledNames.slice(0, 2).join(', ')}{scheduledNames.length > 2 ? ' + more' : ''}</small>}
+            </>
+            : 'Unavailable'} />
+          <StatusRow label="Approved attendance records" value={staffing?.attendance.records
+            ? <button type="button" className={styles.summaryButton} onClick={() => setDrawer('staff')} aria-label="View recorded attendance">{staffing.attendance.recorded_people} with records</button>
+            : 'Unverified'} />
         </dl>
       </Card>
     </div> : <div className={styles.message}>
@@ -373,6 +389,12 @@ export default function ReceptionPage() {
       <RouteLink href="/">Operations home</RouteLink>
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
+    <Drawer item={drawer === 'departments' && snapshot ? {} : null} title="Department ticket counts" onClose={() => setDrawer(null)} showSupplemental={false}>
+      <ReceptionDepartmentDetails summary={posSummary} />
+    </Drawer>
+    <Drawer item={drawer === 'staff' && snapshot ? {} : null} title="Schedule and attendance" onClose={() => setDrawer(null)} showSupplemental={false}>
+      <ReceptionStaffDetails staffing={staffing} />
+    </Drawer>
     <Drawer item={drawer === 'notices' && status !== 'denied' ? {} : null} title="From the Owner" onClose={() => setDrawer(null)} showSupplemental={false}>
       {employee?.role === 'owner' && <RouteLink href="/owner-notices">Publish and review notices</RouteLink>}
       <OwnerNoticeInbox {...ownerInbox} />

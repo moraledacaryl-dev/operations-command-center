@@ -282,3 +282,42 @@ def test_work_sessions_named_idempotent_and_isolated(workspace, monkeypatch):
     sign_in(client, 1)
     next_start = {**late_request, "previous_session_id": opened["id"]}
     assert client.post("/api/reception/work-session/start", json=next_start, headers=headers).status_code == 200
+
+
+def test_reception_sources_require_current_named_mapping_and_scope(workspace, monkeypatch):
+    from app.integration_models import ExternalUserIdentity
+    from app.services import reception_status as status
+    from test_reception_status import configure, pos_payload, staff_payload
+
+    client, session = workspace
+    configure(monkeypatch, "1,2,3")
+    calls = []
+    def fetch(url, key, header):
+        calls.append(header)
+        if header == "X-POS-Reception-Key":
+            return pos_payload()
+        return staff_payload()
+    monkeypatch.setattr(status, "_fetch", fetch)
+    sign_in(client, 1)
+    first = client.get("/api/reception").json()
+    assert first["pos_summary"] is None and first["staffing"] is None and calls == []
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="101", status="active"))
+        db.commit()
+    result = client.get("/api/reception")
+    assert result.status_code == 200
+    assert result.json()["pos_summary"]["stations"]["kitchen"]["active_orders"] == 1
+    assert result.json()["staffing"]["schedule"]["scheduled_now_count"] == 1
+    assert "EMP-TEST" not in result.text and "salary" not in result.text
+    assert calls == ["X-POS-Reception-Key", "X-Staff-Reception-Key"]
+    with session() as db:
+        db.query(ExternalUserIdentity).filter_by(user_id=1).one().status = "inactive"
+        db.commit()
+    held = client.get("/api/reception").json()
+    assert held["staffing"] is None and held["pos_summary"] is None
+    sign_in(client, 2)
+    held = client.get("/api/reception").json()
+    assert held["staffing"] is None and held["pos_summary"] is None
+    sign_in(client, 3)
+    assert client.get("/api/reception").status_code == 403
+    assert calls == ["X-POS-Reception-Key", "X-Staff-Reception-Key"]

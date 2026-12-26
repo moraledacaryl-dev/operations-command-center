@@ -168,3 +168,19 @@
 @media (max-width: 700px) {
   .ownerPanel { order: 2; max-width: 100%; }
 }
+
+.summaryButton {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #235c40;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: right;
+}
+.sourceList { list-style: none; padding: 0; margin: .65rem 0 1rem; display: grid; gap: .65rem; }
+.sourceList li { padding: .6rem; background: #f2f6f2; border-radius: .55rem; overflow-wrap: anywhere; color: #1e352b; }
+.sourceList li small { display: block; font-size: .8rem; margin-top: .3rem; color: #52665c; }

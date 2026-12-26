@@ -99,6 +99,7 @@ async function fixture(page: Page) {
   return {
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
+    setSources: (pos: ReceptionSnapshot['pos_summary'], staffing: ReceptionSnapshot['staffing']) => { snapshot = {...snapshot, pos_summary: pos, staffing}; },
     loseInventory: () => { inventoryOutage = true; },
     deny: () => { denied = true; },
     fail: () => { outage = true; },
@@ -312,4 +313,48 @@ test('named work session records opening then closes and signs out, without conf
   await page.getByRole('button', {name:'Close work session and sign out'}).click();
   await expect(page).toHaveURL(/\/login$/);
   expect(data.logoutCalls()).toBe(1);
+});
+
+
+test('actual source summaries remain separate, scoped and expire on unavailable response', async ({page}) => {
+  const data = await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const station = {active_lines: 2, active_orders: 1, line_statuses: {queued:1, acknowledged:0, in_progress:1, ready:0}};
+  const pos: NonNullable<ReceptionSnapshot['pos_summary']> = {
+    business_date: '2026-12-22', observed_at: '2026-12-22T00:41:59Z',
+    stations: {kitchen: station, cafe: station, bar: station, unclassified: station},
+    breakfast_drinks: {state: 'disabled'},
+  };
+  const identity = {display_name:'Fictional Employee', department:'Kitchen',position:'Cook'};
+  const staff: NonNullable<ReceptionSnapshot['staffing']> = {
+    business_date:'2026-12-22', observed_at:'2026-12-22T00:41:59Z',
+    schedule:{state:'published', scheduled_now_count:1, shifts_today:[
+      {...identity,scheduled_start:'2026-12-22T00:00:00Z',scheduled_end:'2026-12-22T09:00:00Z',scheduled_now:true}
+    ]},
+    attendance:{state:'records_available',recorded_people:1,physical_presence_verified:false,records:[
+      {...identity,recorded_in:'2026-12-22T00:00:00Z',recorded_out:null,record_state:'open_record'}
+    ]},
+  };
+  data.setSources(pos,staff);
+  await page.setViewportSize({width:1536,height:864});
+  await page.goto('/reception');
+  await expect(page.getByRole('button',{name:'View department tickets'})).toHaveText('1 / 1 / 1 orders');
+  await page.getByRole('button',{name:'View department tickets'}).click();
+  await expect(page.getByText('Kitchen: 1 active orders')).toBeVisible();
+  await expect(page.getByText('Drink task counts unavailable.')).toBeVisible();
+  await expect(page.getByText('Drink tasks are not the guest breakfast allowance or tomorrow’s choices.')).toBeVisible();
+  await page.getByRole('button',{name:'Close details',exact:true}).click();
+  await page.getByRole('button',{name:'View published schedule'}).click();
+  await expect(page.getByText('Fictional Employee · Scheduled now')).toBeVisible();
+  await expect(page.getByText(/Physical presence and live clock-ins are not verified/)).toBeVisible();
+  await expect(page.getByText('No recorded end. Presence unverified.')).toBeVisible();
+  await page.getByRole('button',{name:'Close details',exact:true}).click();
+  data.setSources({...pos,observed_at:'2026-12-22T00:38:00Z'},staff);
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByRole('button',{name:'View department tickets'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'View published schedule'})).toBeVisible();
+  data.setSources(pos,null);
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByRole('button',{name:'View department tickets'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'View published schedule'})).toHaveCount(0);
 });
