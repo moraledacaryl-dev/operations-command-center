@@ -40,7 +40,14 @@
 .brandMark svg { width: 1.65rem; height: 1.65rem; }
 .brand p, .header h1 { margin: 0; color: inherit; }
 .brand p { color: #d3e7da; font-weight: 650; font-size: .9rem; }
-.header h1 { color: #fff; font-size: clamp(1.2rem, 1.6vw, 1.85rem); line-height: 1.15; font-weight: 750; letter-spacing: -.035em; }
+.header h1 {
+  color: #fff;
+  font-family: inherit;
+  font-size: clamp(1.2rem, 1.9vw, 2rem) !important;
+  line-height: 1.15 !important;
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
 .headerInfo { display: grid; gap: .2rem; color: #d3e7da; font-size: .815rem; min-width: 0; }
 .headerLine { gap: .5rem; flex-wrap: wrap; }
 .headerInfo strong { color: white; font-size: 1rem; overflow-wrap: anywhere; }
@@ -117,6 +124,12 @@
 .page :where(a, button):focus-visible, .checklist :where(a, button):focus-visible {
   outline: 3px solid #a56d1c;
   outline-offset: 3px;
+}
+
+@media (min-width: 1050px) and (min-height: 760px) {
+  .page { min-height: 0; padding-block: 1rem; }
+  .grid { min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+  .card { padding-block: .8rem; }
 }
 
 @media (max-width: 950px) {
