@@ -119,7 +119,8 @@ test('six cards fit at 100% and 125% with real Operations links and return navig
   await expect(page).toHaveURL(/\/reception$/);
   await page.getByRole('link', { name: 'Room readiness' }).click();
   await expect(page).toHaveURL(/\/housekeeping$/);
-  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Room cleaning' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Reception', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Reception Command Center' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

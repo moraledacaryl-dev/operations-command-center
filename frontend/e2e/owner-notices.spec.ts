@@ -54,9 +54,9 @@ test('owner publishes a scoped notice and can archive it from history', async ({
   await page.goto('/owner-notices');
   await page.getByLabel('Title', { exact: true }).fill('Front Desk reminder');
   await page.getByLabel('Message', { exact: true }).fill('Prepare for arrivals');
-  await page.getByLabel('Recipients', { exact: true }).selectOption('department');
-  await page.getByLabel('Department', { exact: true }).selectOption('5');
-  await page.getByLabel('Acknowledgement tracking').selectOption('selected');
+  await page.getByRole('combobox', { name: 'Recipients', exact: true }).selectOption('department');
+  await page.getByRole('combobox', { name: 'Department', exact: true }).selectOption('5');
+  await page.getByRole('combobox', { name: 'Acknowledgement tracking' }).selectOption('selected');
   await page.getByRole('group', { name: 'Employees to track' }).getByRole('checkbox').check();
   await page.getByLabel('Expiry in Manila time').fill('2099-12-22T18:30');
   await page.getByLabel('Video link (optional)').fill('https://example.test/video');
