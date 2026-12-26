@@ -205,3 +205,23 @@ def test_cash_requires_reception_and_explicit_user_scope(workspace, monkeypatch)
     assert response.json()["accounting_cash"]["counted_cash"] == "120.0000"
     assert "bank_detail" not in response.text and key not in response.text
     assert len(calls) == 1
+
+
+def test_future_booking_report_is_held(workspace):
+    client, session = workspace
+    sign_in(client, 1)
+    with session() as db:
+        db.add(AccountingRoomBooking(booking_id="future", origin="beds24", revision=1, status="confirmed", room_ids_json="[]", check_in="2026-11-03", check_out="2026-11-04", reported_at=NOW + timedelta(minutes=1)))
+        db.add(AccountingRoomBooking(booking_id="valid", origin="accounting", revision=1, status="confirmed", room_ids_json="[]", check_in="2026-11-03", check_out="2026-11-04", reported_at=NOW))
+        db.commit()
+    result = client.get("/api/reception").json()["bookings"]
+    assert result["stale"]
+    assert result["last_update_at"] is None
+    assert result["arrivals"] is None
+    assert result["checkouts"] is None
+    with session() as db:
+        db.query(AccountingRoomBooking).filter_by(booking_id="future").one().reported_at = NOW
+        db.commit()
+    result = client.get("/api/reception").json()["bookings"]
+    assert not result["stale"]
+    assert result["arrivals"] == 2

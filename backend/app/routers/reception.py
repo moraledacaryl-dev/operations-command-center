@@ -27,7 +27,8 @@ def booking_updates(db: Session, now):
     last = bookings.with_entities(func.max(AccountingRoomBooking.reported_at)).scalar()
     day = now.astimezone(PROPERTY_TIMEZONE).date().isoformat()
     counts = None
-    if last and as_utc(last) >= now - BOOKING_UPDATE_WINDOW:
+    # Future-dated reports cannot establish freshness.
+    if last and now - BOOKING_UPDATE_WINDOW <= as_utc(last) <= now:
         relevant = bookings.filter(
             AccountingRoomBooking.reported_at >= now - BOOKING_UPDATE_WINDOW,
             AccountingRoomBooking.status.in_(ACTIVE),
@@ -38,7 +39,7 @@ def booking_updates(db: Session, now):
             "checkouts": sum(checkout == day for _, checkout in relevant) or None,
         }
     return {
-        "last_update_at": as_utc(last) if last else None,
+        "last_update_at": as_utc(last) if last and as_utc(last) <= now else None,
         "stale": bool(last and counts is None),
         "arrivals": counts["arrivals"] if counts else None,
         "checkouts": counts["checkouts"] if counts else None,
