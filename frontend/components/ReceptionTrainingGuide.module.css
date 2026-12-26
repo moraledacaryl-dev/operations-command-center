@@ -1,0 +1,15 @@
+.guide { width:100%; min-width:0; }
+.guide details summary { cursor:pointer; padding:4px 0; }
+.guide details summary strong { display:inline; font-size:1.08rem; }
+.guide p { margin:10px 0; line-height:1.5; max-width:76ch; }
+.guide p strong, .guide li strong { display:inline; font-size:inherit; font-weight:700; }
+.guide ol { padding-inline-start:1.6rem; margin:16px 0; }
+.guide li { padding:3px 0; line-height:1.5; }
+.picture { display:block; width:100%; height:auto; border-radius:8px; object-fit:contain; align-self:start; }
+.examples { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:12px; margin:12px 0; align-items:start; }
+.open { margin:18px 0; }
+.open a { display:inline-flex; align-items:center; white-space:normal; line-height:1.4; }
+.question { margin:12px 0; padding:12px; border:1px solid var(--border,#d5e4db); border-radius:8px; min-width:0; }
+.question legend { max-width:100%; white-space:normal; font-weight:600; }
+.choice { display:block; padding:6px 0; line-height:1.5; }
+.video { display:block; width:min(100%,960px); aspect-ratio:16/9; height:auto; border-radius:8px; background:#173d31; }

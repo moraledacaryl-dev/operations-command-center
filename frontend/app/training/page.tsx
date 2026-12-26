@@ -7,6 +7,7 @@ import { getStoredUser } from '@/lib/session';
 import { TrainingRecordLookup } from '@/components/TrainingRecordLookup';
 import { TrainerReports } from '@/components/TrainerReports';
 import { TrainingSpotlight } from '@/components/TrainingSpotlight';
+import { ReceptionTrainingGuide } from '@/components/ReceptionTrainingGuide';
 import { scenarioCoachStage } from '@/lib/training-scenario-coach';
 import { plainWordsForScenario } from '@/lib/training-plain-language';
 import { TrainingNotificationPractice, readNotificationTraining, NOTIFICATION_TRAINING_CHANGED } from '@/components/TrainingNotificationPractice';
@@ -448,6 +449,8 @@ export default function PracticeTrainingPage() {
         <button type="button" className="practice-secondary" data-testid="repeat-current-lesson" onClick={repeatGuide}>↻ Start this lesson again</button>
       </div>
     </section>
+    {Array.isArray(user.departments) && user.departments.some((department: Entity) =>
+      String(department.name || '').trim().toLowerCase() === 'front desk') && <ReceptionTrainingGuide />}
     {myDepartments.length > 0 && <section className="practice-start-here" aria-labelledby="my-job-practice-title">
       <div><strong id="my-job-practice-title">Practice for your work</strong><p>Choose your team to find situations you may meet on a shift.</p></div>
       <div className="practice-start-buttons">{myDepartments.map((department: string) => <button type="button" key={department} className="practice-secondary"
