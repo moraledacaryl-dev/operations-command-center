@@ -33,6 +33,13 @@ export function ReceptionTrainingGuide() {
       <details>
         <summary><strong>Reception Command Center: quick lesson</strong></summary>
         <p>Learn the new read-only panels before your shift. These are made-up practice pictures, not live resort records.</p>
+        <p><strong>Watch first (about 1 minute).</strong> The narrated video shows the live workflow using made-up practice details.</p>
+        <video controls playsInline preload="metadata" poster="/training/reception/dashboard.jpg"
+          className={styles.video} aria-label="Reception Command Center training video">
+          <source src="/training/reception/quick-tutorial.webm" type="video/webm"/>
+          Your device cannot play this video. Read the illustrated steps below.
+        </video>
+        <p>Review the steps, then answer the questions below.</p>
         <Image unoptimized loading="eager" src="/training/reception/dashboard.jpg" alt="Practice Reception dashboard: owner notice, rooms, My Shift, breakfast, daily transactions, departments and staff" width={1920} height={1080} className={styles.picture}/>
         <ol>
           <li>Sign in using your own account. Check your name at the top.</li>

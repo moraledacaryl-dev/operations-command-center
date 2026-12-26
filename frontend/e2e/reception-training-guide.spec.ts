@@ -26,6 +26,12 @@ test('Front Desk quick lesson teaches only verified Reception panels, and does n
   await expect(guide.getByText('Unavailable does not mean zero.')).toBeVisible();
   await expect(guide).toContainText('The new breakfast, physical cash and Start/End Shift recording are not active yet');
   await expect(guide.getByRole('link',{name:'Open the practice dashboard →'})).toHaveAttribute('href','/reception');
+  const video=guide.locator('video');
+  await expect(video).toHaveAttribute('controls','');
+  await expect(video.locator('source')).toHaveAttribute('src','/training/reception/quick-tutorial.webm');
+  await expect.poll(()=>video.evaluate(e=>(e as HTMLVideoElement).readyState)).toBeGreaterThan(0);
+  expect(await video.evaluate(e=>(e as HTMLVideoElement).duration)).toBeGreaterThan(60);
+  expect(await video.evaluate(e=>(e as HTMLVideoElement).paused)).toBe(true);
   await expect(guide.locator('img')).toHaveCount(3);
   await expect.poll(()=>guide.locator('img').evaluateAll(els=>els.every(x=>(x as HTMLImageElement).naturalWidth>0))).toBe(true);
   await guide.getByLabel('The booking-sync time',{exact:true}).check();
