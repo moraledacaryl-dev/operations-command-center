@@ -8,7 +8,8 @@ const user = {
   capabilities: {},
 };
 
-async function fixture(page: Page) {
+async function fixture(page: Page, owner = false) {
+  const identity = owner ? {...user,role:"owner",name:"Fictional Owner"} : user;
   let denied = false;
   let outage = false;
   let inventoryOutage = false;
@@ -24,7 +25,8 @@ async function fixture(page: Page) {
     video_url: 'https://example.test/video',
   };
   let snapshot: ReceptionSnapshot = {
-    employee: { id: user.id, name: user.name, role: user.role },
+    employee: { id: identity.id, name: identity.name, role: identity.role },
+    physical_cash_review_available: owner,
     read_at: '2026-12-22T00:42:00Z',
     front_desk_id: 5,
     bookings: { last_update_at: '2026-12-22T00:31:00Z', stale: false, arrivals: 4, checkouts: 3 },
@@ -41,9 +43,13 @@ async function fixture(page: Page) {
       localStorage.setItem('cc_department_id', '5');
       localStorage.setItem(`ho-ops-structured-course-v2:${staff.id}`, JSON.stringify(training));
     }
-  }, { staff: user, training });
+  }, { staff: identity, training });
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/reception/cash-observations/review') {
+      expect(owner).toBe(true);
+      return route.fulfill({json:{items:[{id:91,kind:'opening',status:'recorded_not_reconciled',recorded_at:'2026-12-22T00:42:00Z',property_day:'2026-12-22',amount_php:'120.01',currency:'PHP',session_id:61,drawer_code:'FICTIONAL',drawer_label:'Fictional drawer',employee_name:'Fictional Reception',operations_user_id:8,staff_source_id:'1008',custody_released_at:null}],next_before_id:null}});
+    }
     if (path === '/api/reception/work-session/61/cash-observations') {
       const payload = route.request().postDataJSON();
       expect(payload.expected_employee_id).toBe(user.id);
@@ -95,7 +101,7 @@ async function fixture(page: Page) {
       return route.fulfill({ status: logoutFails ? 503 : 200, json: { ok: !logoutFails } });
     }
     if (path === '/api/training-transfer/profile') return route.fulfill({ status: 404, json: {} });
-    if (path === '/api/auth/me') return route.fulfill({ json: user });
+    if (path === '/api/auth/me') return route.fulfill({ json: identity });
     if (path === '/api/expected-deliveries') return route.fulfill({
       status: inventoryOutage ? 503 : 200,
       json: inventoryOutage ? { detail: 'Unavailable' } : [{ id: 'fictional-parcel' }],
@@ -118,6 +124,7 @@ async function fixture(page: Page) {
         physical_cash:{session_id:62,drawer_label:'Fictional drawer',available:true,opening:null,closing:null}};
     },
     physicalCashRequests: () => physicalCashRequests,
+    revokeOwnerReview: () => { snapshot = {...snapshot,employee:{...snapshot.employee,role:'staff'},physical_cash_review_available:false}; },
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     replaceShift: () => { snapshot = {...snapshot,work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62}}; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
@@ -395,3 +402,17 @@ test('stale physical count drawer cannot record into a replacement session', asy
   expect(data.physicalCashRequests()).toBe(0);
 });
 
+
+test('owner alone reviews named physical cash observations and loses view on access change', async ({page}) => {
+  const data = await fixture(page, true);
+  await page.goto('/reception');
+  await page.getByRole('button',{name:'Review physical counts'}).click();
+  const review = page.getByRole('dialog',{name:'Owner physical cash review'});
+  await expect(review.getByText('Opening · PHP 120.01')).toBeVisible();
+  await expect(review.getByText('Fictional Reception · Staff ID 1008')).toBeVisible();
+  await expect(review.getByText(/Recorded, not reconciled/)).toBeVisible();
+  data.revokeOwnerReview();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(review).toHaveCount(0);
+  await expect(page.getByText('Opening · PHP 120.01')).toHaveCount(0);
+});
