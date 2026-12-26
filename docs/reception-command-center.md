@@ -33,3 +33,9 @@ Seen and checklist completion are optional, separate records. The owner may disp
 ## Release and rollback
 
 The owner panel adds migration `0022_owner_notices`. Apply it through the existing protected release process after a verified backup. Use a forward application revert that retains migration `0022_owner_notices` and the notice tables. Readiness requires the release and database heads to match. The downgrade guard preserves notice history once records exist. Existing connector provisioning stays outside this change. Live training updates remain gated on verifying the actual workflow.
+
+## Optional panel shortcuts
+
+Reception's Accounting, POS and Staff & Payroll shortcuts are hidden by default. After verifying each destination and Reception account permissions, set the respective `NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED`, `NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED` or `NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED` to `true` at frontend build time and configure the corresponding `NEXT_PUBLIC_*_APP_URL`. Rebuild to change these public flags. The links open separate sessions in new tabs; they do not grant access or enforce destination authorization. Keep unverified links disabled.
+
+These shortcuts do not change data synchronization or enable held panel metrics. Accounting's Bookings page provides a separate Beds24 shortcut; booking edits remain in Beds24 under the read-only mirror workflow.

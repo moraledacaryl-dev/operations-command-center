@@ -13,6 +13,11 @@ import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/se
 import styles from './reception.module.css';
 
 const REFRESH_MS = 60_000;
+// Enable each shortcut only after Reception access to its destination is verified.
+const receptionAccountingUrl = process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_ACCOUNTING_APP_URL : undefined;
+const receptionPosUrl = process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_POS_APP_URL : undefined;
+const receptionStaffUrl = process.env.NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_STAFF_PAYROLL_APP_URL : undefined;
+
 const time = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 const date = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 const roles: Record<string, string> = { owner: 'Owner', admin: 'Admin', manager: 'Manager', supervisor: 'Supervisor', lead: 'Team lead', staff: 'Staff' };
@@ -120,6 +125,8 @@ function Metric({ label, value }: { label: string; value: number | null | undefi
 function RouteLink({ href, children, onClick }: { href: string; children: ReactNode; onClick?: () => void }) {
   return <Link href={href} onClick={onClick} className={styles.route}><span>{children}</span><Icon name="arrow" /></Link>;
 }
+function ExternalLink({ href, children }: { href: string | undefined; children: ReactNode }) { return href ? <a href={href} className={styles.route} target="_blank" rel="noopener noreferrer"><span>{children} (new tab)</span><Icon name="arrow" /></a> : null; }
+
 
 function StatusRow({ label, value }: { label: string; value: ReactNode }) {
   return <div className={styles.line}><dt>{label}</dt><dd>{value}</dd></div>;
@@ -218,7 +225,7 @@ export default function ReceptionPage() {
     </div>
 
     {snapshot ? <div className={styles.grid}>
-      <Card title="Rooms & Guests" icon="rooms" actions={<RouteLink href="/housekeeping">Room readiness</RouteLink>}>
+            <Card title="Rooms & Guests" icon="rooms" actions={<><ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink><RouteLink href="/housekeeping">Room readiness</RouteLink></>}>
         <p className={styles.caption}>Recent booking updates for today</p>
         <dl className={styles.metrics}>
           <Metric label="Reported arrivals" value={snapshot.bookings.arrivals} />
@@ -245,14 +252,14 @@ export default function ReceptionPage() {
           : <p className={styles.note}>No tasks due today.</p>}
       </Card>
 
-      <Card title="Breakfast" icon="sun">
+      <Card title="Breakfast" icon="sun" actions={receptionPosUrl && <ExternalLink href={receptionPosUrl}>Open POS</ExternalLink>}>
         <dl className={styles.rows}>
           <StatusRow label="Today’s service" value="Unavailable" />
           <StatusRow label="Tomorrow’s choices" value="Unavailable" />
         </dl>
       </Card>
 
-      <Card title="Daily Transactions" icon="review">
+      <Card title="Daily Transactions" icon="review" actions={receptionAccountingUrl && <ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink>}>
         <dl className={styles.rows}>
           <StatusRow label="Opening cash" value="Unavailable" />
           <StatusRow label="Cash and online collections" value="Unavailable" />
@@ -262,6 +269,7 @@ export default function ReceptionPage() {
 
       <Card title="Live Departments" icon="health" actions={<>
         <RouteLink href="/housekeeping">Room cleaning</RouteLink>
+        <ExternalLink href={receptionPosUrl}>Open POS</ExternalLink>
         {snapshot.can_receive && <RouteLink href="/expected-deliveries">Expected deliveries</RouteLink>}
         {canRequestStock && <RouteLink href="/stock-requests">Request stock</RouteLink>}
       </>}>
@@ -278,7 +286,7 @@ export default function ReceptionPage() {
         </dl>
       </Card>
 
-      <Card title="Staff On Duty" icon="guests">
+      <Card title="Staff On Duty" icon="guests" actions={receptionStaffUrl && <ExternalLink href={receptionStaffUrl}>Open Staff & Payroll</ExternalLink>}>
         <dl className={styles.rows}>
           <StatusRow label="Today’s schedule" value="Unavailable" />
           <StatusRow label="Actual clock-ins" value="Unavailable" />

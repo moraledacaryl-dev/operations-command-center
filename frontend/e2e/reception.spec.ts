@@ -206,3 +206,27 @@ test('owner notices stay visible after optional Seen and track checklist separat
   await expect(shortcut).toContainText('0 unread');
   await expect(shortcut).toContainText('Check the welcome area');
 });
+
+test('panel shortcuts follow verified configuration', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/reception');
+  await expect(page.getByRole('heading', { name: 'Rooms & Guests', exact: true })).toBeVisible();
+  const cases = [
+    ['Rooms & Guests', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, process.env.NEXT_PUBLIC_ACCOUNTING_APP_URL],
+    ['Daily Transactions', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, process.env.NEXT_PUBLIC_ACCOUNTING_APP_URL],
+    ['Breakfast', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED, process.env.NEXT_PUBLIC_POS_APP_URL],
+    ['Live Departments', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED, process.env.NEXT_PUBLIC_POS_APP_URL],
+    ['Staff On Duty', 'Open Staff & Payroll', process.env.NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED, process.env.NEXT_PUBLIC_STAFF_PAYROLL_APP_URL],
+    ] as const;
+    for (const [card, name, enabled, url] of cases) {
+      const section = page.locator('section').filter({ has: page.getByRole('heading', { name: card, exact: true }) });
+      const link = section.getByRole('link', { name });
+      if (enabled === 'true' && url) {
+        await expect(link).toHaveAttribute('href', url);
+        await expect(link).toHaveAttribute('target', '_blank');
+        await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      } else {
+        await expect(link).toHaveCount(0);
+      }
+    }
+  });
