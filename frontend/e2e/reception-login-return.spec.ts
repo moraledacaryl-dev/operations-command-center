@@ -110,3 +110,12 @@ test('an already signed-in Café employee opening the Reception link returns to 
   await expect(page).toHaveURL(/\/departments\?dept=6$/);
   await expect(page.getByRole('heading',{name:'Reception Command Center'})).toHaveCount(0);
 });
+
+test('training ignores a cached temporary-password flag for a Café profile on Reception shortcut',async({page})=>{
+  test.skip(liveMode,'Live accounts must change their temporary password.');
+  await authFixture(page,cafe,true);
+  await page.addInitScript(user=>localStorage.setItem('cc_user',JSON.stringify({...user,must_change_password:true})),cafe);
+  await page.goto('/reception');
+  await expect(page).toHaveURL(/\/departments\?dept=6$/);
+  await expect(page.getByRole('heading',{name:'Reception Command Center'})).toHaveCount(0);
+});

@@ -134,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const stored = getStoredUser();
     if (path === '/reception' && !stored) router.replace(loginPath('/reception'));
-    if (path === '/reception' && stored && !stored.must_change_password && !canOpenReception(stored)) {
+    if (path === '/reception' && stored && (trainingMode || !stored.must_change_password) && !canOpenReception(stored)) {
       router.replace(landingPathForUser(stored));
     }
     if (path === '/training' && trainingMode && !stored) router.replace('/login?next=/training');
