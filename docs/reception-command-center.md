@@ -1,0 +1,35 @@
+# Hidden Oasis Reception Command Center
+
+The review route is `/reception` in Operations. Front Desk and management accounts can open Reception from the Operations sidebar, including when returning from My Work, Handover, and Housekeeping. The server checks the current account on each snapshot request. The existing sign-in, first-login password and sign-out flows apply. The header uses the authenticated Operations identity.
+
+## Source audit
+
+These are the checkout revisions audited for the PR. The Cloud network returned HTTP 403 at the proxy for the five production hosts. Deployed revisions, account mappings, live flags, and production data freshness could not be verified.
+
+| App and revision | Existing workflows and routes | Reception behavior and verification gap |
+| --- | --- | --- |
+| Operations `b21ea49` | `/my-work` for assigned tasks, `/shift` for handovers, `/housekeeping` for vacancy, cleaning and independent inspection, `/expected-deliveries`, `/stock-requests` | Available behind existing permissions. `/shift` stores handovers. Start/End Shift open review drawers, with recording held until the authoritative shift, cash and exception workflows can be linked safely. |
+| Accounting `564c215` | Beds24 import and outbox, `/bookings`, `/room-folios`, `/journals`, `/cashflow?tab=close`, and overnight breakfast planning. The daily cash route redirects to the broader Cashflow page. | Held guest totals, booking balances, cash close and journals. Cashflow includes wider cash and bank information. Reception-specific account and data access need verification before linking or summarizing. |
+| POS `bfcfc2a` | `/breakfast`, `/kitchen-board`, POS order and tender records, drink tasks, and editable Kitchen + Barista roles. Preparation uses `POS_BREAKFAST_PRESELECTION_ENABLED` and `POS_BREAKFAST_DRINK_STATION`. | Held breakfast, KDS counts, and links pending live flag and role verification. Accounting defines the ₱200 additional breakfast and ₱300 extra bed defaults. No new tender, extra posting, or stock writes. |
+| Staff & Payroll `ed109c5` | `/schedule`, `/attendance`, and schedule change requests. The schedule UI loads planned and actual values separately. | Held roster, time clock, and staff-app links while the canonical Staff ID mapping and Reception-safe attendance scope are unverified. The Operations user ID serves only as a local session identifier. |
+| Inventory `63a341a` | Existing receipt and scoped stock request workflows. Operations uses the Inventory receiver grant and catalog grants. The Operations delivery view allowlists item, quantity, destination and separately authorized COD data. | Only eligible accounts see the Operations links. A delivery outage leaves other cards available. The display contains only a delivery count. Reception supply coverage depends on approved Inventory grants. |
+
+## Booking freshness and permissions
+
+Operations reads the existing Accounting projection of Beds24 change events. It has no snapshot heartbeat, complete guest manifest, or balance fields. Reception shows recent reports for the Manila property day and the time Operations last received a Beds24-derived change. The 24-hour display window limits the recency of the booking figures. A missing figure is shown as unavailable. A combined-room booking counts once. Scheduled checkout reports do not establish actual departure. The separate Room Cleaning metrics use Operations turnover records and verified inspection.
+
+The dashboard batches local data into one private, uncached response and refreshes once per visible minute. Inventory checks are independent and scoped to the signed-in person. External application shortcuts are held pending access verification. Sensitive journal, HR, banking and guest financial details are omitted from the Reception response.
+
+The named-account verification still needs an authorized live read across all five apps. The previously reported 14 Inventory and 10 POS accounts were not independently counted. Verify POS coverage for Daryl (Kitchen), Kate and Nico (Kitchen + Barista), and Roxanne (Barista/cashier). Exclude Mary Grace from any enrollment. This PR performs no staff enrollment or password reset.
+
+## From the Owner
+
+The dashboard opens the inbox in a drawer and the Operations navigation also links to `/owner-notices`. Owner accounts publish, review, and archive there. The older department memos remain available through their existing workflow. They have no per-person audience or response history, so the owner inbox keeps those records separately without adding a task manager.
+
+Recipient lists capture eligible active Operations accounts at publish time. For role and department audiences the server also checks current membership before delivering or accepting a response. Future staff are included in subsequent notices. The default expiry is midnight in Asia/Manila. The owner can select a later expiry at publication.
+
+Seen and checklist completion are optional, separate records. The owner may display missing acknowledgements for all recipients or a selected subset. Responses use the authenticated user's name and Operations account ID, plus the existing Staff & Payroll identity when exactly one active mapping exists. Missing or ambiguous Staff IDs are shown as Operations accounts. An external video or link opens in its source and generates no completion record. Notice state has no effect on shift actions.
+
+## Release and rollback
+
+The owner panel adds migration `0022_owner_notices`. Apply it through the existing protected release process after a verified backup. Use a forward application revert that retains migration `0022_owner_notices` and the notice tables. Readiness requires the release and database heads to match. The downgrade guard preserves notice history once records exist. Existing connector provisioning stays outside this change. Live training updates remain gated on verifying the actual workflow.

@@ -23,6 +23,7 @@ const homeItems: NavItem[] = [
   { href: '/my-work', label: 'My Work', shortLabel: 'My Work', icon: 'check' },
   { href: '/staff-supply-purchases', label: 'Supply purchases', icon: 'request' },
   { href: '/staff-guide', label: 'Staff Guide', icon: 'book' },
+  { href: '/owner-notices', label: 'From the Owner', icon: 'bell' },
 ];
 
 const workItems: NavItem[] = [
@@ -103,6 +104,7 @@ function NavGroup({ label, icon, items, path, onNavigate, onExpand }: { label: s
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
+  const isReception = path === '/reception';
   const [user, setUser] = useState<Entity | null>(null);
   const [deptId, setDeptId] = useState<number | null>(null);
   const [allDepartments, setAllDepartments] = useState<Entity[]>([]);
@@ -115,14 +117,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [canReceive,setCanReceive]=useState(false);
   const [canRequestStock,setCanRequestStock]=useState(false);
-  useEffect(()=>{if(!user?.id||isNaN(Number(user.id))){setCanRequestStock(false);return;}let stale=false;const refresh=()=>api.stockRequestAccess().then(x=>{if(!stale)setCanRequestStock(x.enabled)}).catch(()=>{if(!stale)setCanRequestStock(false)});void refresh();window.addEventListener('focus',refresh);return()=>{stale=true;window.removeEventListener('focus',refresh)}},[user?.id,path]);
-  useEffect(()=>{if(!user?.id||isNaN(Number(user.id))){setCanReceive(false);return;}let stale=false;const refresh=()=>api.deliveryGrant().then(()=>{if(!stale)setCanReceive(true)}).catch(()=>{if(!stale)setCanReceive(false)});void refresh();window.addEventListener('focus',refresh);return()=>{stale=true;window.removeEventListener('focus',refresh);};},[user?.id,path]);
+  useEffect(()=>{if(isReception||!user?.id||isNaN(Number(user.id))){setCanRequestStock(false);return;}let stale=false;const refresh=()=>api.stockRequestAccess().then(x=>{if(!stale)setCanRequestStock(x.enabled)}).catch(()=>{if(!stale)setCanRequestStock(false)});void refresh();window.addEventListener('focus',refresh);return()=>{stale=true;window.removeEventListener('focus',refresh)}},[user?.id,path,isReception]);
+  useEffect(()=>{if(isReception||!user?.id||isNaN(Number(user.id))){setCanReceive(false);return;}let stale=false;const refresh=()=>api.deliveryGrant().then(()=>{if(!stale)setCanReceive(true)}).catch(()=>{if(!stale)setCanReceive(false)});void refresh();window.addEventListener('focus',refresh);return()=>{stale=true;window.removeEventListener('focus',refresh);};},[user?.id,path,isReception]);
   useEffect(() => { try { setCompact(localStorage.getItem('ops-sidebar-compact') === 'true'); } catch { /* Storage is optional. */ } }, []);
   const isLogin = path === '/login' || path === '/change-password';
   const trainingMode = process.env.NEXT_PUBLIC_TRAINING_MODE === 'true';
-  const receptionNav: NavItem[] = canReceive ? [{href:'/expected-deliveries',label:'Expected deliveries',icon:'check'}] : [];
+  const canOpenReception = canSeeAllDepartments || user?.departments?.some((department: Entity) => department.name === 'Front Desk');
+  const receptionNav: NavItem[] = [
+    ...(canOpenReception ? [{ href: '/reception', label: 'Reception', icon: 'rooms' as const }] : []),
+    ...(canReceive ? [{ href: '/expected-deliveries', label: 'Expected deliveries', icon: 'check' as const }] : []),
+  ];
   const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), ...homeItems.slice(0,2), ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2)];
-  const isKnownRoute = ['/', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/stock-requests', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
+  const isKnownRoute = ['/', '/reception', '/owner-notices', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/stock-requests', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
 
   useEffect(() => {
     const stored = getStoredUser();
@@ -142,7 +148,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [user?.id, canSeeAllDepartments]);
 
   useEffect(() => {
-    if (!user || (user.must_change_password && !trainingMode)) { setUnreadCount(0); return; }
+    if (isReception || !user || (user.must_change_password && !trainingMode)) { setUnreadCount(0); return; }
     let cancelled = false;
     const refresh = () => { if (document.visibilityState !== 'visible') return; return api.notifications({ unread_only: true, limit: 1 }).then(page => { if (!cancelled) setUnreadCount(Number(page.unread_count || 0)); }).catch(() => undefined); };
     void refresh();
@@ -150,7 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener('focus', refresh);
     window.addEventListener('notifications-changed', refresh);
     return () => { cancelled = true; window.clearInterval(timer); window.removeEventListener('focus', refresh); window.removeEventListener('notifications-changed', refresh); };
-  }, [path, user]);
+  }, [path, user, trainingMode, isReception]);
 
   useEffect(() => {
     function syncDepartment() { setDeptId(getCurrentDepartmentId(getStoredUser())); }
@@ -246,6 +252,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (user?.must_change_password && !trainingMode) return null;
   if (!isKnownRoute) return <>{children}</>;
   if (!user) return <SignInRequired />;
+  if (isReception) return <div id="operations-app-root" className="ops-reception-root">
+    {trainingMode && <div className="ops-demo-banner" role="note" aria-label="Practice only"><strong>PRACTICE ONLY</strong> · Use made-up guest details</div>}
+    <TrainingPracticeBoundary enabled={trainingMode} user={user}>{children}</TrainingPracticeBoundary>
+  </div>;
 
   const allNavItems = [...homeNavigationItems, ...teamItems, ...workItems, ...operationsItems, ...decisionItems, ...contentItems, ...peopleItems, ...activityItems, ...visibleAdminItems];
   const currentTeam = path === '/departments' ? teamItems.find(item => item.href !== '/bar' && item.departmentId === deptId) : undefined;
