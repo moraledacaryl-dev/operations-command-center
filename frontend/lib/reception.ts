@@ -1,3 +1,11 @@
+export type ReceptionPendingBreakfastDay =
+  {state:'available'; service_date:string; pending_planned_slots:number; drink_choices:{brewed_coffee:number; sikwate:number}} |
+  {state:'disabled' | 'unavailable'; service_date:string};
+export type ReceptionPendingBreakfast = {
+  business_date:string; observed_at:string; scope:'eligible_unreserved_planned_slots_only';
+  days:[ReceptionPendingBreakfastDay, ReceptionPendingBreakfastDay];
+};
+
 export type ReceptionPosStation = {
   active_lines: number; active_orders: number;
   line_statuses: {queued: number; acknowledged: number; in_progress: number; ready: number};
@@ -34,6 +42,7 @@ export type ReceptionSnapshot = {
     checkouts: number | null;
   };
   work_session?: { active: ReceptionWorkSession | null; last_session_id: number | null } | null;
+  pending_breakfast?: ReceptionPendingBreakfast | null;
   pos_summary?: ReceptionPosSummary | null;
   staffing?: ReceptionStaffing | null;
   accounting_cash?: { business_date: string; currency: string; opening_ledger: string; counted_cash: string; variance: string; fetched_at: string } | null;

@@ -100,6 +100,7 @@ async function fixture(page: Page) {
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
     setSources: (pos: ReceptionSnapshot['pos_summary'], staffing: ReceptionSnapshot['staffing']) => { snapshot = {...snapshot, pos_summary: pos, staffing}; },
+    setPendingBreakfast: (pending: ReceptionSnapshot['pending_breakfast']) => { snapshot = {...snapshot, pending_breakfast: pending}; },
     loseInventory: () => { inventoryOutage = true; },
     deny: () => { denied = true; },
     fail: () => { outage = true; },
@@ -357,4 +358,50 @@ test('actual source summaries remain separate, scoped and expire on unavailable 
   await page.getByRole('button',{name:'Refresh Operations'}).click();
   await expect(page.getByRole('button',{name:'View department tickets'})).toBeVisible();
   await expect(page.getByRole('button',{name:'View published schedule'})).toHaveCount(0);
+});
+
+
+test('pending breakfast choices fit desktop and do not imply guest allowance or served status', async ({page}) => {
+  const data=await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const pending: NonNullable<ReceptionSnapshot['pending_breakfast']> = {
+    business_date:'2026-12-22',observed_at:'2026-12-22T00:41:59Z',
+    scope:'eligible_unreserved_planned_slots_only',
+    days:[
+      {state:'available',service_date:'2026-12-22',pending_planned_slots:3,drink_choices:{brewed_coffee:1,sikwate:2}},
+      {state:'available',service_date:'2026-12-23',pending_planned_slots:0,drink_choices:{brewed_coffee:0,sikwate:0}},
+    ],
+  };
+  data.setPendingBreakfast(pending);
+  const station = {active_lines: 1,active_orders: 1,line_statuses:{queued:1,acknowledged:0,in_progress:0,ready:0}};
+  data.setSources({business_date:'2026-12-22',observed_at:'2026-12-22T00:41:59Z',
+    stations:{kitchen:station,cafe:station,bar:station,unclassified:station},breakfast_drinks:{state:'disabled'}},
+    {business_date:'2026-12-22',observed_at:'2026-12-22T00:41:59Z',
+      schedule:{state:'published',scheduled_now_count:1,shifts_today:[{display_name:'Fictional Staff',department:'Kitchen',position:'Cook',scheduled_start:'2026-12-22T00:00:00Z',scheduled_end:'2026-12-22T08:00:00Z',scheduled_now:true}]},
+      attendance:{state:'unverified',recorded_people:null,physical_presence_verified:false,records:null}});
+  await page.setViewportSize({width:1920,height:1080});
+  await page.goto('/reception');
+  const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Breakfast',exact:true})});
+  await expect(card.getByText('3 pending', {exact:true})).toBeVisible();
+  await expect(card.getByText('0 pending', {exact:true})).toBeVisible();
+  await expect(card.getByText(/Guest allowance and service status are unavailable/)).toBeVisible();
+  for(const [width,height] of [[1920,1080],[1536,864]]){
+    await page.setViewportSize({width,height});
+    const size=await page.evaluate(()=>({width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight}));
+    expect(size.width).toBeLessThanOrEqual(width);
+    expect(size.height).toBeLessThanOrEqual(height);
+  }
+  await card.getByRole('button',{name:'View breakfast choices'}).click();
+  await expect(page.getByText('Brewed coffee: 1 · Sikwate: 2')).toBeVisible();
+  await expect(page.getByText(/It does not mean no guests or no breakfasts/)).toBeVisible();
+  await page.getByRole('button',{name:'Close details',exact:true}).click();
+  data.setPendingBreakfast({...pending,days:[{state:'unavailable',service_date:'2026-12-22'},pending.days[1]]});
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(card.getByText('3 pending')).toHaveCount(0);
+  await expect(card.getByText('0 pending',{exact:true})).toBeVisible();
+  data.setPendingBreakfast({...pending,observed_at:'2026-12-22T00:38:00Z'});
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(card.getByRole('button',{name:'View breakfast choices'})).toHaveCount(0);
+  await expect(card.getByText('0 pending')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'View department tickets'})).toBeVisible();
 });
