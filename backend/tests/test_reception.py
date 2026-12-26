@@ -151,3 +151,28 @@ def test_reports_and_housekeeping_have_distinct_meanings(workspace):
     stale = client.get("/api/reception").json()
     assert stale["bookings"]["stale"] and stale["bookings"]["last_update_at"]
     assert stale["housekeeping"] == changed["housekeeping"]
+
+
+def test_recent_reports_include_accounting_local_bookings(workspace):
+    client, session = workspace
+    sign_in(client, 1)
+    with session() as db:
+        db.add_all([
+            AccountingRoomBooking(booking_id="local", origin="accounting", revision=1, status="confirmed",
+                                  room_ids_json="[]", check_in="2026-11-03", check_out="2026-11-04", reported_at=NOW),
+            AccountingRoomBooking(booking_id="mirror", origin="beds24", revision=1, status="confirmed",
+                                  room_ids_json="[]", check_in="2026-11-02", check_out="2026-11-03", reported_at=NOW),
+            AccountingRoomBooking(booking_id="stale", origin="accounting", revision=1, status="confirmed",
+                                  room_ids_json="[]", check_in="2026-11-03", check_out="2026-11-04", reported_at=NOW - timedelta(days=2)),
+        ])
+        db.commit()
+    result = client.get("/api/reception").json()["bookings"]
+    assert result["arrivals"] == 1
+    assert result["checkouts"] == 1
+    assert not result["stale"]
+    with session() as db:
+        db.query(AccountingRoomBooking).filter_by(booking_id="local").one().status = "cancelled"
+        db.commit()
+    result = client.get("/api/reception").json()["bookings"]
+    assert result["arrivals"] is None
+    assert result["checkouts"] == 1

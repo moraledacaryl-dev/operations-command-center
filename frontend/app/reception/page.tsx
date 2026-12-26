@@ -226,15 +226,15 @@ export default function ReceptionPage() {
 
     {snapshot ? <div className={styles.grid}>
             <Card title="Rooms & Guests" icon="rooms" actions={<><ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink><RouteLink href="/housekeeping">Room readiness</RouteLink></>}>
-        <p className={styles.caption}>Recent booking updates for today</p>
+        <p className={styles.caption}>Recent Accounting reports for today · not a full schedule</p>
         <dl className={styles.metrics}>
           <Metric label="Reported arrivals" value={snapshot.bookings.arrivals} />
-          <Metric label="Scheduled checkouts" value={snapshot.bookings.checkouts} />
+          <Metric label="Reported checkouts" value={snapshot.bookings.checkouts} />
           <Metric label="In-house guests" value={null} />
         </dl>
         <p className={styles.note}>{lastBookingUpdate
-          ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last Beds24 report {formatPropertyDateTime(lastBookingUpdate)}.</>
-          : 'Beds24 updates unavailable.'}</p>
+          ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last Accounting report received {formatPropertyDateTime(lastBookingUpdate)}.</>
+          : 'Accounting reports unavailable.'}</p>
       </Card>
 
       <Card title="My Shift" icon="shift" actions={<>

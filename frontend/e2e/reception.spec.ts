@@ -230,3 +230,12 @@ test('panel shortcuts follow verified configuration', async ({ page }) => {
       }
     }
   });
+
+test('Accounting booking figures are explicitly partial reports', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/reception');
+  await expect(page.getByText('Recent Accounting reports for today · not a full schedule')).toBeVisible();
+  await expect(page.getByText('Reported arrivals')).toBeVisible();
+  await expect(page.getByText('Reported checkouts')).toBeVisible();
+  await expect(page.getByText(/Last Accounting report received/)).toBeVisible();
+});

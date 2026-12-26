@@ -22,7 +22,7 @@ BOOKING_UPDATE_WINDOW = timedelta(hours=24)
 
 def booking_updates(db: Session, now):
     """The change feed has no heartbeat or completeness signal."""
-    bookings = db.query(AccountingRoomBooking).filter(AccountingRoomBooking.origin == "beds24")
+    bookings = db.query(AccountingRoomBooking).filter(AccountingRoomBooking.origin.in_(("beds24", "accounting")))
     last = bookings.with_entities(func.max(AccountingRoomBooking.reported_at)).scalar()
     day = now.astimezone(PROPERTY_TIMEZONE).date().isoformat()
     counts = None
