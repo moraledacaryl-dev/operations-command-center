@@ -40,7 +40,11 @@ def _canonical_staff_link(db, user_id: int):
     links = db.query(ExternalUserIdentity.external_user_id).filter_by(
         user_id=user_id, source_app="hidden_oasis_staff_payroll", status="active",
     ).limit(2).all()
-    return len(links) == 1 and isinstance(links[0][0], str) and bool(links[0][0].strip())
+    if len(links) != 1:
+        return False
+    staff_id = links[0][0]
+    return (isinstance(staff_id, str) and re.fullmatch(r"[1-9][0-9]{0,18}", staff_id) is not None
+            and int(staff_id) <= 2**63-1)
 
 
 def booking_source_evidence(db, user_id: int):
@@ -55,9 +59,11 @@ def booking_source_evidence(db, user_id: int):
     url = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL", "").strip()
     allowed_host = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_HOST", "accounting.hiddenoasis.app").strip().lower()
     key = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "").strip()
+    other_keys = {os.getenv(name, "").strip() for name in ("RECEPTION_ACCOUNTING_CASH_KEY",
+                  "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY", "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY")}
     if (not HOST.fullmatch(allowed_host) or len(key) < 32 or
             not re.fullmatch(r"[!-~]+", key) or key.casefold().startswith(("changeme", "replace", "placeholder")) or
-            key == os.getenv("RECEPTION_ACCOUNTING_CASH_KEY", "").strip()):
+            key in other_keys):
         return None
     try:
         parts = urlsplit(url)

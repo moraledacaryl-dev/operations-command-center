@@ -129,7 +129,9 @@
 @media (min-width: 1050px) and (min-height: 760px) {
   .page { min-height: 0; padding-block: 1rem; }
   .grid { min-height: 0; grid-auto-rows: minmax(0, 1fr); }
-  .card { padding-block: .8rem; }
+  .card { padding-block: .7rem; gap: .55rem; }
+  .cardActions { padding-top: .4rem; }
+  .note { margin-top: .4rem; }
 }
 
 @media (max-width: 950px) {

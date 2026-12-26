@@ -98,6 +98,7 @@ async function fixture(page: Page) {
   });
   return {
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
+    setSchedule: (schedule: ReceptionSnapshot["booking_schedule"]) => { snapshot = { ...snapshot, booking_schedule: schedule }; },
     setBookingEvidence: (evidence: ReceptionSnapshot["booking_source_evidence"]) => { snapshot = { ...snapshot, booking_source_evidence: evidence }; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
     loseInventory: () => { inventoryOutage = true; },
@@ -255,10 +256,10 @@ test('panel shortcuts follow verified configuration', async ({ page }) => {
 test('Accounting booking figures are explicitly partial reports', async ({ page }) => {
   await fixture(page);
   await page.goto('/reception');
-  await expect(page.getByText('Recent Accounting reports for today · not a full schedule')).toBeVisible();
+  await expect(page.getByText('Partial Accounting reports · not a full schedule')).toBeVisible();
   await expect(page.getByText('Reported arrivals')).toBeVisible();
   await expect(page.getByText('Reported checkouts')).toBeVisible();
-  await expect(page.getByText(/Last Accounting report received/)).toBeVisible();
+  await expect(page.getByText(/Last report/)).toBeVisible();
 });
 
 test('restricted cash shows only fresh data and clears on unavailable or failure', async ({ page }) => {
@@ -332,7 +333,53 @@ test('booking source evidence is partial and never a complete booking or guest m
   await expect(page.getByText(/Full schedule and live source status unverified/)).toBeVisible();
   await expect(page.getByText('In-house guests', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1536);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(864);
   data.setBookingEvidence(null);
   await page.getByRole('button', { name: 'Refresh Operations' }).click();
   await expect(page.getByText(/Last linked booking sync:/)).toHaveCount(0);
+});
+
+
+test('scheduled booking groups fit desktop and fall back to explicitly partial reports', async ({ page }) => {
+  const data = await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const schedule: NonNullable<ReceptionSnapshot['booking_schedule']> = {
+    coverage: 'validated_paginated_scheduled_booking_groups', business_date: '2026-12-22', timezone: 'Asia/Manila',
+    source_read_started_at: '2026-12-22T00:41:58Z', source_read_finished_at: '2026-12-22T00:41:59Z',
+    fetched_at: '2026-12-22T00:41:59Z', scheduled_arrival_booking_groups: 8,
+    scheduled_checkout_booking_groups: 0, scheduled_overnight_booking_groups: 10,
+    actual_arrival_booking_groups: null, actual_checkout_booking_groups: null, actual_in_house_guest_count: null,
+  };
+  const evidence: NonNullable<ReceptionSnapshot['booking_source_evidence']> = {
+    coverage: 'partial_mirror_evidence', complete_manifest_verified: false, source_heartbeat_at: null,
+    latest_linked_successful_mirror_at: '2026-12-22T00:31:00Z',
+    latest_mapped_error_attempt_at: '2026-12-22T00:35:00Z', fetched_at: '2026-12-22T00:41:59Z',
+  };
+  data.setSchedule(schedule);
+  data.setBookingEvidence(evidence);
+  data.setCash({business_date: '2026-12-22', currency: 'PHP', opening_ledger: '100.00', counted_cash: '120.00',
+    variance: '20.00', fetched_at: '2026-12-22T00:41:59Z'});
+  data.enableShift();
+  await page.setViewportSize({ width: 1536, height: 864 });
+  await page.goto('/reception');
+  await expect(page.getByText('Beds24 scheduled booking groups today')).toBeVisible();
+  await expect(page.getByText('Scheduled arrivals', {exact:true})).toBeVisible();
+  await expect(page.getByText('Overnight groups', {exact:true})).toBeVisible();
+  await expect(page.getByText('Actual checkouts and in-house guests unverified.', {exact:false})).toBeVisible();
+  await expect(page.getByText('Reported arrivals', {exact:true})).toHaveCount(0);
+  await expect(page.getByText(/Last linked booking sync:/)).toHaveCount(0);
+  const fit = () => page.evaluate(() => ({width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight}));
+  expect(await fit()).toEqual({width:1536,height:864});
+  data.setSchedule({...schedule, business_date:'2026-12-21'});
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByText('Partial Accounting reports · not a full schedule')).toBeVisible();
+  await expect(page.getByText(/Last linked booking sync:/)).toBeVisible();
+  await expect(page.getByText('Overnight groups',{exact:true})).toHaveCount(0);
+  expect(await fit()).toEqual({width:1536,height:864});
+  data.setSchedule({...schedule, source_read_finished_at:'2026-12-22T00:38:00Z'});
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByText('Reported arrivals',{exact:true})).toBeVisible();
+  data.setSchedule(schedule);
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByText('Scheduled arrivals',{exact:true})).toBeVisible();
 });
