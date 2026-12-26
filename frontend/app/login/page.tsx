@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api, ApiError } from '@/lib/api';
-import { landingPathForUser, setStoredUser } from '@/lib/session';
+import { canOpenReception, landingPathForUser, setStoredUser } from '@/lib/session';
+import { passwordChangePath, receptionReturn } from '@/lib/auth-return';
 
 function loginErrorMessage(error: unknown) {
   if (!(error instanceof ApiError)) return 'The app is unavailable. Please try again in a moment.';
@@ -34,7 +35,10 @@ export default function LoginPage() {
       const isTraining = process.env.NEXT_PUBLIC_TRAINING_MODE === 'true';
       // Fictional training passwords are assigned by the trainer. Old cached
       // flags must never force a password change in the isolated desktop app.
-      router.replace(isTraining ? '/' : user.must_change_password ? '/change-password' : landingPathForUser(user));
+      const requested = receptionReturn(searchParams.get('next'));
+      const next = requested && canOpenReception(user) ? requested : null;
+      router.replace(!isTraining && user.must_change_password ? passwordChangePath(next) :
+        next || (isTraining ? '/' : landingPathForUser(user)));
     } catch (err: unknown) {
       setError(loginErrorMessage(err));
     } finally {

@@ -179,7 +179,7 @@ test('sign-out prevents overlapping requests and can retry after an outage', asy
   expect(data.logoutCalls()).toBe(1);
   data.allowLogout();
   await button.click();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?next=%2Freception$/);
   expect(data.logoutCalls()).toBe(2);
   expect(await page.evaluate(() => localStorage.getItem('cc_user'))).toBeNull();
 });

@@ -10,6 +10,7 @@ import { useLatestRequest } from '@/lib/operation-hooks';
 import { formatPropertyDateTime } from '@/lib/property-dates';
 import type { ReceptionSnapshot } from '@/lib/reception';
 import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
+import { loginPath } from '@/lib/auth-return';
 import styles from './reception.module.css';
 
 const REFRESH_MS = 60_000;
@@ -165,7 +166,7 @@ export default function ReceptionPage() {
     try {
       await api.logout();
       clearStoredUser();
-      window.location.replace('/login');
+      window.location.replace(loginPath('/reception'));
     } catch {
       signoutInFlight.current = false;
       setSigningOut(false);

@@ -1,6 +1,7 @@
 import type { ManagedNotices, NoticeAudience, NoticeInbox } from './owner-notices';
 import type { ReceptionSnapshot } from './reception';
 import { workErrorText } from './work-display';
+import { loginPath, passwordChangePath, receptionReturnFromLocation } from './auth-return';
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
 
@@ -76,12 +77,12 @@ async function request<T>(path: string, init?: RequestInit, responseType: 'json'
   if (!res.ok) {
     if (res.status === 428 && typeof window !== 'undefined' && window.location.pathname !== '/change-password') {
       const body = await res.clone().json().catch(() => null);
-      if (body?.code === 'password_change_required') window.location.href = '/change-password';
+      if (body?.code === 'password_change_required') window.location.href = passwordChangePath(receptionReturnFromLocation(window.location.pathname, window.location.search));
     }
     if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/login')) {
       window.localStorage.removeItem('cc_user');
       window.localStorage.removeItem('cc_department_id');
-      window.location.href = '/login';
+      window.location.href = loginPath(receptionReturnFromLocation(window.location.pathname, window.location.search));
     }
     throw await normalizedError(res, path);
   }

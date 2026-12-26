@@ -13,7 +13,8 @@ import { IndependentShiftChallenge } from '@/components/IndependentShiftChalleng
 import { api, Entity } from '@/lib/api';
 import { TrainingStorageGate } from './TrainingStorageGate';
 import { Capability, hasCapability } from '@/lib/capabilities';
-import { clearStoredUser, DEPARTMENT_CHANGE_EVENT, getCurrentDepartmentId, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
+import { loginPath, passwordChangePath, receptionReturnFromLocation } from '@/lib/auth-return';
+import { canOpenReception, landingPathForUser, clearStoredUser, DEPARTMENT_CHANGE_EVENT, getCurrentDepartmentId, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
 
 type NavItem = { href: string; label: string; shortLabel?: string; icon: IconName; badge?: number; departmentId?: number };
 type AdminNavItem = NavItem & { capability?: Capability; ownerOnly?: boolean };
@@ -64,14 +65,14 @@ const connectedApps = [
   ['Accounting', process.env.NEXT_PUBLIC_ACCOUNTING_APP_URL],
 ].filter((item): item is [string, string] => Boolean(item[1]));
 
-function SignInRequired() {
+function SignInRequired({next}: {next?: string | null}) {
   return (
     <main className="login-screen">
       <section className="login-card">
         <div className="logo big">HO</div>
         <p className="eyebrow">Hidden Oasis Operations</p>
         <h1>Sign in to continue</h1>
-        <Link className="btn" href="/login">Open sign in</Link>
+        <Link className="btn" href={loginPath(next)}>Open sign in</Link>
       </section>
     </main>
   );
@@ -122,9 +123,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => { try { setCompact(localStorage.getItem('ops-sidebar-compact') === 'true'); } catch { /* Storage is optional. */ } }, []);
   const isLogin = path === '/login' || path === '/change-password';
   const trainingMode = process.env.NEXT_PUBLIC_TRAINING_MODE === 'true';
-  const canOpenReception = canSeeAllDepartments || user?.departments?.some((department: Entity) => department.name === 'Front Desk');
+  const canOpenReceptionNav = canSeeAllDepartments || user?.departments?.some((department: Entity) => department.name === 'Front Desk');
   const receptionNav: NavItem[] = [
-    ...(canOpenReception ? [{ href: '/reception', label: 'Reception', icon: 'rooms' as const }] : []),
+    ...(canOpenReceptionNav ? [{ href: '/reception', label: 'Reception', icon: 'rooms' as const }] : []),
     ...(canReceive ? [{ href: '/expected-deliveries', label: 'Expected deliveries', icon: 'check' as const }] : []),
   ];
   const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), ...homeItems.slice(0,2), ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2)];
@@ -132,8 +133,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const stored = getStoredUser();
+    if (path === '/reception' && !stored) router.replace(loginPath('/reception'));
+    if (path === '/reception' && stored && !stored.must_change_password && !canOpenReception(stored)) {
+      router.replace(landingPathForUser(stored));
+    }
     if (path === '/training' && trainingMode && !stored) router.replace('/login?next=/training');
-    if (!trainingMode && stored?.must_change_password && path !== '/change-password' && path !== '/login') router.replace('/change-password');
+    if (!trainingMode && stored?.must_change_password && path !== '/change-password' && path !== '/login') router.replace(passwordChangePath(receptionReturnFromLocation(path)));
     setUser(stored);
     setDeptId(getCurrentDepartmentId(stored));
     setMobileOpen(false);
@@ -251,7 +256,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (isLogin) return <>{children}</>;
   if (user?.must_change_password && !trainingMode) return null;
   if (!isKnownRoute) return <>{children}</>;
-  if (!user) return <SignInRequired />;
+  if (!user) return <SignInRequired next={receptionReturnFromLocation(path)} />;
   if (isReception) return <div id="operations-app-root" className="ops-reception-root">
     {trainingMode && <div className="ops-demo-banner" role="note" aria-label="Practice only"><strong>PRACTICE ONLY</strong> · Use made-up guest details</div>}
     <TrainingPracticeBoundary enabled={trainingMode} user={user}>{children}</TrainingPracticeBoundary>
