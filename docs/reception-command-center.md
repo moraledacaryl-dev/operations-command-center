@@ -22,6 +22,14 @@ The dashboard batches local data into one private, uncached response and refresh
 
 The named-account verification still needs an authorized live read across all five apps. The previously reported 14 Inventory and 10 POS accounts were not independently counted. Verify POS coverage for Daryl (Kitchen), Kate and Nico (Kitchen + Barista), and Roxanne (Barista/cashier). Exclude Mary Grace from any enrollment. This PR performs no staff enrollment or password reset.
 
+## From the Owner
+
+The dashboard opens the inbox in a drawer and the Operations navigation also links to `/owner-notices`. Owner accounts publish, review, and archive there. The older department memos remain available through their existing workflow. They have no per-person audience or response history, so the owner inbox keeps those records separately without adding a task manager.
+
+Recipient lists capture eligible active Operations accounts at publish time. For role and department audiences the server also checks current membership before delivering or accepting a response. Future staff are included in subsequent notices. The default expiry is midnight in Asia/Manila. The owner can select a later expiry at publication.
+
+Seen and checklist completion are optional, separate records. The owner may display missing acknowledgements for all recipients or a selected subset. Responses use the authenticated user's name and Operations account ID, plus the existing Staff & Payroll identity when exactly one active mapping exists. Missing or ambiguous Staff IDs are shown as Operations accounts. An external video or link opens in its source and generates no completion record. Notice state has no effect on shift actions.
+
 ## Release and rollback
 
-This change needs no schema migration, connector provisioning, or data conversion. Existing deployment and backup workflows are reused. Keep the current release and verify standard protected release checks before any later deployment. A code revert removes the dashboard with no data rollback. Live training updates remain gated on verifying the actual workflow.
+The owner panel adds migration `0022_owner_notices`. Apply it through the existing protected release process after a verified backup. A code revert can leave the notice tables intact. Migration downgrade is guarded once notice history exists. Existing connector provisioning stays outside this change. Live training updates remain gated on verifying the actual workflow.

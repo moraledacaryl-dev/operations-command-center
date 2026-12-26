@@ -1,3 +1,4 @@
+import type { ManagedNotices, NoticeAudience, NoticeInbox } from './owner-notices';
 import type { ReceptionSnapshot } from './reception';
 import { workErrorText } from './work-display';
 
@@ -126,6 +127,13 @@ async function allCursorPages(path: string, params: Record<string, any> = {}): P
 }
 
 export const api = {
+  ownerNoticeInbox: (signal?: AbortSignal) => request<NoticeInbox>('/owner-notices/inbox', { signal }),
+  ownerNoticeAudiences: () => request<NoticeAudience>('/owner-notices/audiences'),
+  managedNotices: (before?: number) => request<ManagedNotices>(`/owner-notices/manage${before ? '?before_id=' + before : ''}`),
+  publishOwnerNotice: (payload: Record<string, unknown>) => request('/owner-notices/manage', { method: 'POST', body: JSON.stringify(payload) }),
+  archiveOwnerNotice: (id: number) => request(`/owner-notices/manage/${id}/archive`, { method: 'POST' }),
+  markOwnerNoticeSeen: (id: number) => request(`/owner-notices/${id}/seen`, { method: 'POST' }),
+  completeOwnerNoticeChecklist: (id: number, checked: number[]) => request(`/owner-notices/${id}/complete`, { method: 'POST', body: JSON.stringify({ checked }) }),
   reception: (signal?: AbortSignal) => request<ReceptionSnapshot>("/reception", { signal }),
   stockRequestAccess: (signal?: AbortSignal) => request<{enabled:boolean}>("/stock-requests/access", { signal }),
   stockRequestCatalog: (locationId?:string) => request<{locations:{id:string;name:string;grant_revision:number}[];location_id:string|null;items:{id:string;name:string;unit:string;precision:number}[]}>(`/stock-requests/catalog${locationId?"?location_id="+encodeURIComponent(locationId):""}`),

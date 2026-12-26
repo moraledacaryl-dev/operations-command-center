@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Drawer } from '@/components/Drawer';
 import { Icon, type IconName } from '@/components/Icon';
+import { OwnerNoticeInbox, useOwnerNoticeInbox } from '@/components/OwnerNoticeInbox';
 import { api, ApiError } from '@/lib/api';
 import { useLatestRequest } from '@/lib/operation-hooks';
 import { formatPropertyDateTime } from '@/lib/property-dates';
 import type { ReceptionSnapshot } from '@/lib/reception';
-import { clearStoredUser, setCurrentDepartmentId } from '@/lib/session';
+import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
 import styles from './reception.module.css';
 
 const REFRESH_MS = 60_000;
@@ -126,18 +127,30 @@ function StatusRow({ label, value }: { label: string; value: ReactNode }) {
 
 export default function ReceptionPage() {
   const { snapshot, status, refresh } = useReception();
+  const [sessionHint, setSessionHint] = useState<number>();
   const [now, setNow] = useState<Date | null>(null);
-  const [drawer, setDrawer] = useState<'start' | 'end' | null>(null);
+  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [signoutError, setSignoutError] = useState(false);
   const signoutInFlight = useRef(false);
   const employee = snapshot?.employee;
+  const ownerInbox = useOwnerNoticeInbox(status === 'denied' ? undefined : employee?.id ?? sessionHint);
+  const featuredNotice = ownerInbox.inbox?.items[0];
   const { deliveryCount, canRequestStock } = useInventory(employee?.id, Boolean(snapshot?.can_receive));
 
   useEffect(() => {
+    const readSession = () => {
+      const id = getStoredUser()?.id;
+      setSessionHint(typeof id === 'number' ? id : undefined);
+    };
+    readSession();
+    window.addEventListener('storage', readSession);
     setNow(new Date());
     const interval = window.setInterval(() => setNow(new Date()), 15_000);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('storage', readSession);
+    };
   }, []);
 
   const selectFrontDesk = () => {
@@ -192,6 +205,14 @@ export default function ReceptionPage() {
         {loadedAt ? <>Operations updated {time.format(new Date(loadedAt))}</> :
           status === 'loading' ? 'Checking Operations…' : status === 'denied' ? 'Reception access required' : 'Operations unavailable'}
       </div>
+      {status !== 'denied' && <section className={styles.ownerPanel} aria-label="From the Owner">
+        <button type="button" className={styles.ownerInbox} aria-haspopup="dialog" onClick={() => setDrawer('notices')}>
+          <Icon name="bell" /><strong>From the Owner</strong>
+          {ownerInbox.inbox && <span className={styles.unread}>{ownerInbox.inbox.unread} unread</span>}
+          {featuredNotice?.urgent && <span className="pill urgent">Urgent</span>}
+          <span className={styles.ownerPreview}>{featuredNotice?.title ?? (ownerInbox.failure ? 'Unavailable' : ownerInbox.inbox ? 'No active notices' : 'Loading…')}</span>
+        </button>
+      </section>}
       {signoutError && <span role="alert">Sign-out failed. Try again.</span>}
       <button type="button" className={styles.refresh} onClick={() => void refresh()} aria-label="Refresh Operations"><Icon name="refresh" />Refresh</button>
     </div>
@@ -272,7 +293,11 @@ export default function ReceptionPage() {
       <RouteLink href="/">Operations home</RouteLink>
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
-    <Drawer item={drawer && snapshot ? {} : null} title={drawer === 'start' ? 'Open your shift' : 'Close your shift'} onClose={() => setDrawer(null)} showSupplemental={false}>
+    <Drawer item={drawer === 'notices' && status !== 'denied' ? {} : null} title="From the Owner" onClose={() => setDrawer(null)} showSupplemental={false}>
+      {employee?.role === 'owner' && <RouteLink href="/owner-notices">Publish and review notices</RouteLink>}
+      <OwnerNoticeInbox {...ownerInbox} />
+    </Drawer>
+    <Drawer item={(drawer === 'start' || drawer === 'end') && snapshot ? {} : null} title={drawer === 'start' ? 'Open your shift' : 'Close your shift'} onClose={() => setDrawer(null)} showSupplemental={false}>
       <div className={styles.checklist}>
         <p>{drawer === 'start' ? 'Shift opening is unavailable here.' : 'Shift closing is unavailable here.'}</p>
         <dl className={styles.rows}>

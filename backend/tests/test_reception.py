@@ -5,7 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app import models
 from app.auth import hash_password
@@ -21,8 +20,8 @@ ORIGIN = "http://localhost:3000"
 
 
 @pytest.fixture
-def workspace(monkeypatch):
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+def workspace(monkeypatch, tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'reception.db'}")
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"))

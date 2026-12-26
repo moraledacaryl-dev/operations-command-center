@@ -14,6 +14,14 @@ async function fixture(page: Page) {
   let inventoryOutage = false;
   let logoutFails = true;
   let logoutCalls = 0;
+  let seen = false;
+  let completed = false;
+  const notice = {
+    id: 9, title: 'Check the welcome area', message: 'Review the front desk checklist before arrivals.',
+    status: 'Active', expires_at: '2099-12-22T16:00:00Z', urgent: true, due_on: null,
+    checklist: ['Check the welcome sign'], link_url: 'https://example.test/instructions',
+    video_url: 'https://example.test/video',
+  };
   let snapshot: ReceptionSnapshot = {
     employee: { id: user.id, name: user.name, role: user.role },
     read_at: '2026-12-22T00:42:00Z',
@@ -39,6 +47,19 @@ async function fixture(page: Page) {
       status: denied ? 403 : outage ? 503 : 200,
       json: denied || outage ? { detail: 'Unavailable' } : snapshot,
     });
+    if (path === '/api/owner-notices/inbox') return route.fulfill({ json: {
+      unread: seen ? 0 : 1,
+      items: [{ ...notice, seen_at: seen ? '2026-12-22T00:42:00Z' : null, completed_at: completed ? '2026-12-22T00:43:00Z' : null }],
+    } });
+    if (path === '/api/owner-notices/9/seen') {
+      seen = true;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (path === '/api/owner-notices/9/complete') {
+      expect(route.request().postDataJSON()).toEqual({ checked: [0] });
+      completed = true;
+      return route.fulfill({ json: { ok: true } });
+    }
     if (path === '/api/auth/logout') {
       logoutCalls++;
       return route.fulfill({ status: logoutFails ? 503 : 200, json: { ok: !logoutFails } });
@@ -78,6 +99,7 @@ test('six cards fit at 100% and 125% with real Operations links and return navig
   await expect(page.getByText('Old local profile')).toHaveCount(0);
   await expect(page.getByText('8:42 AM', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Request stock' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /From the Owner.*1 unread/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Expected deliveries' })).toHaveAttribute('href', '/expected-deliveries');
   await expect(page.getByRole('link', { name: 'Request stock' })).toHaveAttribute('href', '/stock-requests');
   for (const [width, height, scale] of [[1920, 1080, 100], [1536, 864, 125]]) {
@@ -159,4 +181,27 @@ test('sign-out prevents overlapping requests and can retry after an outage', asy
   await expect(page).toHaveURL(/\/login$/);
   expect(data.logoutCalls()).toBe(2);
   expect(await page.evaluate(() => localStorage.getItem('cc_user'))).toBeNull();
+});
+
+
+test('owner notices stay visible after optional Seen and track checklist separately', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/reception');
+  const shortcut = page.getByRole('button', { name: /From the Owner/ });
+  await expect(shortcut).toContainText('1 unread');
+  await shortcut.click();
+  const inbox = page.getByRole('dialog', { name: 'From the Owner' });
+  await expect(inbox.getByRole('heading', { name: 'Check the welcome area' })).toBeVisible();
+  await expect(inbox.getByRole('link', { name: 'Open video' })).toHaveAttribute('href', 'https://example.test/video');
+  await expect(inbox.getByRole('link', { name: 'Open link' })).toHaveAttribute('target', '_blank');
+  await inbox.getByRole('button', { name: 'Mark seen' }).click();
+  await expect(inbox.getByText('Seen', { exact: true })).toBeVisible();
+  await expect(inbox.getByRole('button', { name: 'Complete checklist' })).toBeDisabled();
+  await inbox.getByRole('checkbox', { name: 'Check the welcome sign' }).check();
+  await inbox.getByRole('button', { name: 'Complete checklist' }).click();
+  await expect(inbox.getByText(/Checklist completed/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(shortcut).toBeFocused();
+  await expect(shortcut).toContainText('0 unread');
+  await expect(shortcut).toContainText('Check the welcome area');
 });

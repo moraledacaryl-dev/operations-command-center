@@ -23,6 +23,7 @@ const homeItems: NavItem[] = [
   { href: '/my-work', label: 'My Work', shortLabel: 'My Work', icon: 'check' },
   { href: '/staff-supply-purchases', label: 'Supply purchases', icon: 'request' },
   { href: '/staff-guide', label: 'Staff Guide', icon: 'book' },
+  { href: '/owner-notices', label: 'From the Owner', icon: 'bell' },
 ];
 
 const workItems: NavItem[] = [
@@ -127,7 +128,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(canReceive ? [{ href: '/expected-deliveries', label: 'Expected deliveries', icon: 'check' as const }] : []),
   ];
   const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), ...homeItems.slice(0,2), ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2)];
-  const isKnownRoute = ['/', '/reception', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/stock-requests', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
+  const isKnownRoute = ['/', '/reception', '/owner-notices', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/stock-requests', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
 
   useEffect(() => {
     const stored = getStoredUser();

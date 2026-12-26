@@ -142,3 +142,29 @@
   .headerActions { width: 100%; }
   .signout { margin-left: auto; }
 }
+
+.ownerPanel { flex: 1 1 20rem; min-width: 0; max-width: 39rem; }
+.ownerInbox {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  width: 100%;
+  padding: .35rem .65rem;
+  border: 1px solid var(--reception-rule);
+  border-radius: .55rem;
+  background: #fff;
+  color: #235c40;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: .85rem;
+}
+.ownerInbox:hover { background: #eff5ef; }
+.ownerInbox > svg { width: 1rem; height: 1rem; }
+.ownerInbox strong, .unread { white-space: nowrap; }
+.unread { padding: .1rem .35rem; border-radius: .35rem; color: #234633; background: #e8f0e8; }
+.ownerPreview { margin-left: .2rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--reception-muted); }
+
+@media (max-width: 700px) {
+  .ownerPanel { order: 2; max-width: 100%; }
+}
