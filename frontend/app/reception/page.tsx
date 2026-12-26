@@ -1,0 +1,293 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Drawer } from '@/components/Drawer';
+import { Icon, type IconName } from '@/components/Icon';
+import { api, ApiError } from '@/lib/api';
+import { useLatestRequest } from '@/lib/operation-hooks';
+import { formatPropertyDateTime } from '@/lib/property-dates';
+import type { ReceptionSnapshot } from '@/lib/reception';
+import { clearStoredUser, setCurrentDepartmentId } from '@/lib/session';
+import styles from './reception.module.css';
+
+const REFRESH_MS = 60_000;
+const time = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
+const date = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const roles: Record<string, string> = { owner: 'Owner', admin: 'Admin', manager: 'Manager', supervisor: 'Supervisor', lead: 'Team lead', staff: 'Staff' };
+
+function useReception() {
+  const beginRequest = useLatestRequest();
+  const [snapshot, setSnapshot] = useState<ReceptionSnapshot | null>(null);
+  const [status, setStatus] = useState<'loading' | 'current' | 'unavailable' | 'denied'>('loading');
+  const refresh = useCallback(async () => {
+    const request = beginRequest();
+    try {
+      const next = await api.reception(request.signal);
+      if (request.isCurrent()) {
+        setSnapshot(next);
+        setStatus('current');
+      }
+    } catch (error) {
+      if (!request.isCurrent()) return;
+      setSnapshot(null);
+      setStatus(error instanceof ApiError && error.status === 403 ? 'denied' : 'unavailable');
+    }
+  }, [beginRequest]);
+
+  useEffect(() => {
+    const refreshVisible = () => { if (!document.hidden) void refresh(); };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setSnapshot(null);
+        setStatus('loading');
+        void refresh();
+      }
+    };
+    const sessionChanged = (event: StorageEvent) => {
+      if (event.key === 'cc_user' || event.key === null) {
+        setSnapshot(null);
+        setStatus('loading');
+        void refresh();
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refreshVisible, REFRESH_MS);
+    document.addEventListener('visibilitychange', refreshVisible);
+    window.addEventListener('pageshow', restore);
+    window.addEventListener('storage', sessionChanged);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      window.removeEventListener('pageshow', restore);
+      window.removeEventListener('storage', sessionChanged);
+    };
+  }, [refresh]);
+
+  return { snapshot, status, refresh };
+}
+
+function useInventory(employeeId: number | undefined, canReceive: boolean) {
+  const [deliveries, setDeliveries] = useState<{ employeeId: number; count: number } | null>(null);
+  const [stockEmployeeId, setStockEmployeeId] = useState<number | null>(null);
+  useEffect(() => {
+    setDeliveries(null);
+    setStockEmployeeId(null);
+    if (employeeId === undefined) return;
+    let request: AbortController | undefined;
+    const refresh = () => {
+      if (document.hidden || (request && !request.signal.aborted)) return;
+      const controller = new AbortController();
+      request = controller;
+      const stock = api.stockRequestAccess(controller.signal).then(
+        result => { if (!controller.signal.aborted) setStockEmployeeId(result.enabled ? employeeId : null); },
+        () => { if (!controller.signal.aborted) setStockEmployeeId(null); },
+      );
+      const incoming = canReceive ? api.expectedDeliveries(controller.signal).then(
+        rows => { if (!controller.signal.aborted) setDeliveries({ employeeId, count: rows.length }); },
+        () => { if (!controller.signal.aborted) setDeliveries(null); },
+      ) : Promise.resolve();
+      void Promise.allSettled([stock, incoming]).then(() => { if (request === controller) request = undefined; });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, REFRESH_MS);
+    return () => {
+      window.clearInterval(timer);
+      request?.abort();
+    };
+  }, [employeeId, canReceive]);
+  return {
+    deliveryCount: canReceive && deliveries && deliveries.employeeId === employeeId ? deliveries.count : null,
+    canRequestStock: employeeId !== undefined && stockEmployeeId === employeeId,
+  };
+}
+
+function Card({ title, icon, children, actions }: {
+  title: string; icon: IconName; children: ReactNode; actions?: ReactNode;
+}) {
+  return <section className={styles.card}>
+    <h2><span className={styles.cardIcon}><Icon name={icon} /></span>{title}</h2>
+    <div className={styles.cardBody}>{children}</div>
+    {actions && <div className={styles.cardActions}>{actions}</div>}
+  </section>;
+}
+
+function Metric({ label, value }: { label: string; value: number | null | undefined }) {
+  return <div className={styles.metric}><dt>{label}</dt><dd>{value ?? <span aria-label="Unavailable">—</span>}</dd></div>;
+}
+
+function RouteLink({ href, children, onClick }: { href: string; children: ReactNode; onClick?: () => void }) {
+  return <Link href={href} onClick={onClick} className={styles.route}><span>{children}</span><Icon name="arrow" /></Link>;
+}
+
+function StatusRow({ label, value }: { label: string; value: ReactNode }) {
+  return <div className={styles.line}><dt>{label}</dt><dd>{value}</dd></div>;
+}
+
+export default function ReceptionPage() {
+  const { snapshot, status, refresh } = useReception();
+  const [now, setNow] = useState<Date | null>(null);
+  const [drawer, setDrawer] = useState<'start' | 'end' | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signoutError, setSignoutError] = useState(false);
+  const signoutInFlight = useRef(false);
+  const employee = snapshot?.employee;
+  const { deliveryCount, canRequestStock } = useInventory(employee?.id, Boolean(snapshot?.can_receive));
+
+  useEffect(() => {
+    setNow(new Date());
+    const interval = window.setInterval(() => setNow(new Date()), 15_000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const selectFrontDesk = () => {
+    if (snapshot?.front_desk_id) setCurrentDepartmentId(snapshot.front_desk_id);
+  };
+
+  async function signOut() {
+    if (signoutInFlight.current) return;
+    signoutInFlight.current = true;
+    setSignoutError(false);
+    setSigningOut(true);
+    try {
+      await api.logout();
+      clearStoredUser();
+      window.location.replace('/login');
+    } catch {
+      signoutInFlight.current = false;
+      setSigningOut(false);
+      setSignoutError(true);
+    }
+  }
+
+  const lastBookingUpdate = snapshot?.bookings.last_update_at;
+  const housekeeping = snapshot?.housekeeping;
+  const loadedAt = snapshot?.read_at;
+  return <main className={styles.page} id="workspace-main" tabIndex={-1}>
+    <header className={styles.header}>
+      <div className={styles.brand}>
+        <span className={styles.brandMark}><Icon name="leaf" /></span>
+        <div><p>Hidden Oasis</p><h1>Reception Command Center</h1></div>
+      </div>
+      <div className={styles.headerInfo}>
+        <div className={styles.headerLine}><strong>{now ? time.format(now) : '—'}</strong><span>Manila time</span></div>
+        <span>{now ? date.format(now) : 'Asia/Manila'}</span>
+      </div>
+      <div className={styles.headerInfo}>
+        <div className={styles.headerLine}><strong>{employee?.name ?? 'Session'}</strong>{employee && <span>{roles[employee.role] ?? employee.role}</span>}</div>
+        <span>Shift start unavailable</span>
+      </div>
+      <div className={styles.headerActions}>
+        {employee && <>
+          <button type="button" className={styles.lightButton} onClick={() => setDrawer('start')}>Start Shift</button>
+          <button type="button" className={styles.lightButton} onClick={() => setDrawer('end')}>End Shift</button>
+        </>}
+        <button type="button" className={styles.signout} aria-label="Sign out" title="Sign out" onClick={signOut} disabled={signingOut}><Icon name="logout" /></button>
+      </div>
+    </header>
+
+    <div className={styles.statusBar}>
+      <div role="status" className={styles.connection}>
+        <span className={status === 'current' ? styles.online : styles.offline} />
+        {loadedAt ? <>Operations updated {time.format(new Date(loadedAt))}</> :
+          status === 'loading' ? 'Checking Operations…' : status === 'denied' ? 'Reception access required' : 'Operations unavailable'}
+      </div>
+      {signoutError && <span role="alert">Sign-out failed. Try again.</span>}
+      <button type="button" className={styles.refresh} onClick={() => void refresh()} aria-label="Refresh Operations"><Icon name="refresh" />Refresh</button>
+    </div>
+
+    {snapshot ? <div className={styles.grid}>
+      <Card title="Rooms & Guests" icon="rooms" actions={<RouteLink href="/housekeeping">Room readiness</RouteLink>}>
+        <p className={styles.caption}>Recent booking updates for today</p>
+        <dl className={styles.metrics}>
+          <Metric label="Reported arrivals" value={snapshot.bookings.arrivals} />
+          <Metric label="Scheduled checkouts" value={snapshot.bookings.checkouts} />
+          <Metric label="In-house guests" value={null} />
+        </dl>
+        <p className={styles.note}>{lastBookingUpdate
+          ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last Beds24 report {formatPropertyDateTime(lastBookingUpdate)}.</>
+          : 'Beds24 updates unavailable.'}</p>
+      </Card>
+
+      <Card title="My Shift" icon="shift" actions={<>
+        <RouteLink href="/my-work">Open My Work</RouteLink>
+        {snapshot.front_desk_id && <RouteLink href="/shift" onClick={selectFrontDesk}>Handover</RouteLink>}
+      </>}>
+        <dl className={styles.rows}>
+          <StatusRow label="Opening checklist" value="Unavailable" />
+          <StatusRow label="Latest open handover" value={snapshot.handover
+            ? <><span className={styles.truncate}>{snapshot.handover.title}</span><small>{formatPropertyDateTime(snapshot.handover.created_at)}</small></>
+            : 'No open notes'} />
+        </dl>
+        <p className={styles.caption}>Today’s tasks</p>
+        {snapshot.tasks.length > 0 ? <ul className={styles.tasks}>{snapshot.tasks.map(task => <li key={task.id}>{task.title}</li>)}</ul>
+          : <p className={styles.note}>No tasks due today.</p>}
+      </Card>
+
+      <Card title="Breakfast" icon="sun">
+        <dl className={styles.rows}>
+          <StatusRow label="Today’s service" value="Unavailable" />
+          <StatusRow label="Tomorrow’s choices" value="Unavailable" />
+        </dl>
+      </Card>
+
+      <Card title="Daily Transactions" icon="review">
+        <dl className={styles.rows}>
+          <StatusRow label="Opening cash" value="Unavailable" />
+          <StatusRow label="Cash and online collections" value="Unavailable" />
+          <StatusRow label="Closing cash and variance" value="Unavailable" />
+        </dl>
+      </Card>
+
+      <Card title="Live Departments" icon="health" actions={<>
+        <RouteLink href="/housekeeping">Room cleaning</RouteLink>
+        {snapshot.can_receive && <RouteLink href="/expected-deliveries">Expected deliveries</RouteLink>}
+        {canRequestStock && <RouteLink href="/stock-requests">Request stock</RouteLink>}
+      </>}>
+        <p className={styles.caption}>Housekeeping today</p>
+        <dl className={styles.metrics}>
+          <Metric label="To clean" value={housekeeping?.needs_cleaning} />
+          <Metric label="Cleaning" value={housekeeping?.cleaning} />
+          <Metric label="For inspection" value={housekeeping?.for_inspection} />
+          <Metric label="Cleared" value={housekeeping?.cleared} />
+        </dl>
+        <dl className={styles.rows}>
+          <StatusRow label="Kitchen, café & bar tickets" value="Unavailable" />
+          {snapshot.can_receive && <StatusRow label="Expected deliveries" value={deliveryCount ?? 'Unavailable'} />}
+        </dl>
+      </Card>
+
+      <Card title="Staff On Duty" icon="guests">
+        <dl className={styles.rows}>
+          <StatusRow label="Today’s schedule" value="Unavailable" />
+          <StatusRow label="Actual clock-ins" value="Unavailable" />
+        </dl>
+      </Card>
+    </div> : <div className={styles.message}>
+      <h2>{status === 'denied' ? 'You don’t have access to Reception' : status === 'loading' ? 'Loading Reception…' : 'Reception data is unavailable'}</h2>
+      {status === 'unavailable' && <button type="button" className="btn secondary" onClick={() => void refresh()}>Try again</button>}
+    </div>}
+
+    <nav className={styles.shortcuts} aria-label="Reception shortcuts">
+      <RouteLink href="/">Operations home</RouteLink>
+      {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
+    </nav>
+    <Drawer item={drawer && snapshot ? {} : null} title={drawer === 'start' ? 'Open your shift' : 'Close your shift'} onClose={() => setDrawer(null)} showSupplemental={false}>
+      <div className={styles.checklist}>
+        <p>{drawer === 'start' ? 'Shift opening is unavailable here.' : 'Shift closing is unavailable here.'}</p>
+        <dl className={styles.rows}>
+          {drawer === 'start' ? <>
+            <StatusRow label="Opening requirements" value="Unavailable" />
+            <StatusRow label="Opening cash count" value="Unavailable" />
+          </> : <>
+            <StatusRow label="Record daily transactions" value="Unavailable" />
+            <StatusRow label="Count closing cash" value="Unavailable" />
+            <StatusRow label="Explain and review any variance" value="Unavailable" />
+          </>}
+        </dl>
+        {drawer === 'end' && <RouteLink href="/my-work">Review unresolved tasks</RouteLink>}
+        {snapshot?.front_desk_id && <RouteLink href="/shift" onClick={selectFrontDesk}>{drawer === 'start' ? 'Review prior handover' : 'Open shift handover'}</RouteLink>}
+      </div>
+    </Drawer>
+  </main>;
+}

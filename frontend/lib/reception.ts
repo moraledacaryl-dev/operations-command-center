@@ -1,0 +1,15 @@
+export type ReceptionSnapshot = {
+  employee: { id: number; name: string; role: string };
+  read_at: string;
+  front_desk_id: number | null;
+  bookings: {
+    last_update_at: string | null;
+    stale: boolean;
+    arrivals: number | null;
+    checkouts: number | null;
+  };
+  housekeeping: { needs_cleaning: number; cleaning: number; for_inspection: number; cleared: number } | null;
+  tasks: { id: number; title: string }[];
+  handover: { title: string; created_at: string } | null;
+  can_receive: boolean;
+};

@@ -1,0 +1,98 @@
+"""Read-only Operations snapshot for the Reception workspace."""
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from .. import models
+from ..authorization_policy import scope_query
+from ..clock import as_utc, utc_now
+from ..database import get_db
+from ..integration_models import AccountingRoomBooking
+from ..services.accounting_room_workflow import ACTIVE
+from .api import require_user
+from .delivery_receiver_grants import current_receiver
+from .housekeeping import _frontdesk, list_turnovers
+from .my_work import PROPERTY_TIMEZONE, active_personal_tasks
+
+router = APIRouter(prefix="/api")
+BOOKING_UPDATE_WINDOW = timedelta(hours=24)
+
+
+def booking_updates(db: Session, now):
+    """The change feed has no heartbeat or completeness signal."""
+    bookings = db.query(AccountingRoomBooking).filter(AccountingRoomBooking.origin == "beds24")
+    last = bookings.with_entities(func.max(AccountingRoomBooking.reported_at)).scalar()
+    day = now.astimezone(PROPERTY_TIMEZONE).date().isoformat()
+    counts = None
+    if last and as_utc(last) >= now - BOOKING_UPDATE_WINDOW:
+        relevant = bookings.filter(
+            AccountingRoomBooking.reported_at >= now - BOOKING_UPDATE_WINDOW,
+            AccountingRoomBooking.status.in_(ACTIVE),
+            or_(AccountingRoomBooking.check_in == day, AccountingRoomBooking.check_out == day),
+        ).with_entities(AccountingRoomBooking.check_in, AccountingRoomBooking.check_out).all()
+        counts = {
+            "arrivals": sum(arrival == day for arrival, _ in relevant) or None,
+            "checkouts": sum(checkout == day for _, checkout in relevant) or None,
+        }
+    return {
+        "last_update_at": as_utc(last) if last else None,
+        "stale": bool(last and counts is None),
+        "arrivals": counts["arrivals"] if counts else None,
+        "checkouts": counts["checkouts"] if counts else None,
+    }
+
+
+@router.get("/reception")
+def reception(user: models.User = Depends(require_user), db: Session = Depends(get_db)):
+    if not _frontdesk(db, user):
+        raise HTTPException(403, "Reception access requires Front Desk or manager access")
+    now = utc_now()
+    day = now.astimezone(PROPERTY_TIMEZONE).date()
+    front_desk_id = db.query(models.Department.id).filter_by(name="Front Desk").scalar()
+
+    today = now.astimezone(PROPERTY_TIMEZONE).replace(hour=0, minute=0, second=0, microsecond=0)
+    tasks = active_personal_tasks(db, user).filter(
+        models.Task.due_date >= today,
+        models.Task.due_date < today + timedelta(days=1),
+        func.lower(models.Task.status).not_in(("review", "waiting", "blocked")),
+    ).order_by(models.Task.due_date, models.Task.id).limit(3).all()
+    handover = scope_query(db, user, models.ShiftNote, db.query(models.ShiftNote)).filter(
+        models.ShiftNote.department_id == front_desk_id,
+        models.ShiftNote.hidden_from_active.is_(False),
+        models.ShiftNote.status != "Done",
+    ).order_by(models.ShiftNote.created_at.desc(), models.ShiftNote.id.desc()).first() if front_desk_id else None
+
+    try:
+        turnover_rows = list_turnovers(service_date=day.isoformat(), user=user, db=db)["rooms"]
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        turnover_rows = []
+    housekeeping = {"needs_cleaning": 0, "cleaning": 0, "for_inspection": 0, "cleared": 0}
+    status_keys = {"Needs cleaning": "needs_cleaning", "Needs rework": "needs_cleaning", "Cleaning": "cleaning",
+                   "For inspection": "for_inspection", "Cleared": "cleared"}
+    for room in turnover_rows:
+        key = "needs_cleaning" if room.get("needs_another_clean") else status_keys.get(room["status"])
+        if key and (key != "cleared" or (room.get("inspected_at") and room.get("vacated_confirmed"))):
+            housekeeping[key] += 1
+
+    try:
+        current_receiver(db, user)
+        can_receive = True
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        can_receive = False
+
+    return {
+        "employee": {"id": user.id, "name": user.name, "role": user.role},
+        "read_at": now,
+        "front_desk_id": front_desk_id,
+        "bookings": booking_updates(db, now),
+        "housekeeping": housekeeping if turnover_rows else None,
+        "tasks": [{"id": task.id, "title": task.title} for task in tasks],
+        "handover": {"title": handover.title, "created_at": handover.created_at} if handover else None,
+        "can_receive": can_receive,
+    }

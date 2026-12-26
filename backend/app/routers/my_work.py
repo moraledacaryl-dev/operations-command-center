@@ -21,6 +21,14 @@ RECENTLY_COMPLETED_DAYS = 7
 RECENTLY_COMPLETED_LIMIT = 10
 
 
+def active_personal_tasks(db: Session, user: models.User):
+    return scope_query(db, user, models.Task, db.query(models.Task)).filter(
+        models.Task.assigned_to_id == user.id,
+        models.Task.hidden_from_active.is_(False),
+        models.Task.status != "Done",
+    )
+
+
 @router.get("/my-work")
 def my_work(user: models.User = Depends(require_user), db: Session = Depends(get_db)):
     now = utc_now()
@@ -43,12 +51,7 @@ def my_work(user: models.User = Depends(require_user), db: Session = Depends(get
         .all()
     )
     tasks = (
-        scope_query(db, user, models.Task, db.query(models.Task))
-        .filter(
-            models.Task.assigned_to_id == user.id,
-            models.Task.hidden_from_active.is_(False),
-            models.Task.status != "Done",
-        )
+        active_personal_tasks(db, user)
         .order_by(models.Task.due_date.asc().nullslast(), models.Task.updated_at.desc())
         .all()
     )

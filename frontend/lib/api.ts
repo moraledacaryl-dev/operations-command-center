@@ -1,3 +1,4 @@
+import type { ReceptionSnapshot } from './reception';
 import { workErrorText } from './work-display';
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
@@ -125,7 +126,8 @@ async function allCursorPages(path: string, params: Record<string, any> = {}): P
 }
 
 export const api = {
-  stockRequestAccess: () => request<{enabled:boolean}>("/stock-requests/access"),
+  reception: (signal?: AbortSignal) => request<ReceptionSnapshot>("/reception", { signal }),
+  stockRequestAccess: (signal?: AbortSignal) => request<{enabled:boolean}>("/stock-requests/access", { signal }),
   stockRequestCatalog: (locationId?:string) => request<{locations:{id:string;name:string;grant_revision:number}[];location_id:string|null;items:{id:string;name:string;unit:string;precision:number}[]}>(`/stock-requests/catalog${locationId?"?location_id="+encodeURIComponent(locationId):""}`),
   stockRequestHistory: () => request<{id:string;reference:string;status:string;location_id:string;location_name:string;note:string;lines:{item_id:string;item_name:string;unit:string;quantity:string}[]}[]>("/stock-requests"),
   submitStockRequest: (payload:Entity) => request<Entity>("/stock-requests",{method:"POST",body:JSON.stringify(payload)}),
@@ -135,7 +137,7 @@ export const api = {
   deliveryGrant: () => request<{operations_user_id:number}>('/delivery-receiver-me'),
   deliverySettings: () => request<{operations_user_id:number;display_name:string;eligible:boolean;enabled:boolean;ready:boolean}[]>('/delivery-receiver-settings'),
   setDeliveryGrant: (id:number,enabled:boolean) => request<Entity>(`/delivery-receiver-settings/${id}`,{method:'PUT',body:JSON.stringify({enabled})}),
-  expectedDeliveries: () => request<any[]>('/expected-deliveries'),
+  expectedDeliveries: (signal?: AbortSignal) => request<any[]>('/expected-deliveries', { signal }),
   reportDeliveryCOD: (id:string,payload:Entity) => request<Entity>(`/expected-deliveries/${id}/cod-payment`,{method:'POST',body:JSON.stringify(payload)}),
   confirmExpectedDelivery: (id:string,payload:Entity) => request<Entity>(`/expected-deliveries/${id}/receipt`,{method:'POST',body:JSON.stringify(payload)}),
   trainingProfile: () => request<{profile_id:string;restore_id?:string;storage:Record<string,string>}>('/training-transfer/profile'),

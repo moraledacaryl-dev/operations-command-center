@@ -1,0 +1,154 @@
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app import models
+from app.auth import hash_password
+from app.database import Base, get_db
+from app.integration_models import AccountingRoomBooking
+from app.main import app
+from app.routers.housekeeping import ITEMS
+
+NOW = datetime(2026, 11, 2, 17, tzinfo=timezone.utc)  # November 3 in Manila
+PASSWORD = "Fictional-Staff-917!"
+BASE_URL = "https://testserver"
+ORIGIN = "http://localhost:3000"
+
+
+@pytest.fixture
+def workspace(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"))
+    session = sessionmaker(bind=engine)
+    monkeypatch.setattr("app.session_lifecycle.SessionLocal", session)
+    monkeypatch.setattr("app.login_rate_limit.SessionLocal", session)
+    monkeypatch.setattr("app.authorization_freshness.SessionLocal", session)
+    monkeypatch.setattr("app.routers.reception.utc_now", lambda: NOW)
+    monkeypatch.setattr("app.routers.housekeeping.utc_now", lambda: NOW)
+    monkeypatch.setenv("ENVIRONMENT", "local")
+    monkeypatch.setenv("ALLOW_DEMO_SEED", "false")
+
+    def db_override():
+        with session() as db:
+            yield db
+
+    with session() as db:
+        db.add_all([models.Department(id=1, name="Front Desk"), models.Department(id=2, name="Kitchen")])
+        db.flush()
+        for user_id, name, department, temporary in [
+            (1, "Alex Reception", 1, False), (2, "Sam Reception", 1, False),
+            (3, "Morgan Kitchen", 2, False), (4, "New Reception", 1, True),
+        ]:
+            db.add(models.User(id=user_id, name=name, department_id=department,
+                               email=f"fiction-{user_id}", role="staff", is_active=True,
+                               password_hash=hash_password(PASSWORD), must_change_password=temporary))
+        db.flush()
+        db.add(models.DeliveryReceiverGrant(user_id=1, enabled=True, updated_by_id=1))
+        db.add_all([
+            models.Task(title="Alex Manila task", department_id=1, assigned_to_id=1, due_date=NOW),
+            models.Task(title="Alex previous Manila day", department_id=1, assigned_to_id=1, due_date=NOW - timedelta(hours=2)),
+            models.Task(title="Out of scope", department_id=2, assigned_to_id=1, due_date=NOW),
+            models.Task(title="Sam Manila task", department_id=1, assigned_to_id=2, due_date=NOW),
+            models.ShiftNote(title="Reception handover", note="Full note omitted", department_id=1, created_at=NOW),
+            models.ShiftNote(title="Kitchen handover", department_id=2, created_at=NOW + timedelta(minutes=1)),
+        ])
+        db.commit()
+
+    app.dependency_overrides[get_db] = db_override
+    try:
+        yield TestClient(app, base_url=BASE_URL), session
+    finally:
+        app.dependency_overrides.pop(get_db)
+        engine.dispose()
+
+
+def sign_in(client, user_id):
+    result = client.post("/api/auth/login", json={"email": f"fiction-{user_id}", "password": PASSWORD},
+                         headers={"Origin": ORIGIN})
+    assert result.status_code == 200, result.text
+    return result
+
+
+def test_session_identity_work_scope_and_next_employee(workspace):
+    client, _ = workspace
+    assert client.get("/api/reception").status_code == 401
+    sign_in(client, 1)
+    response = client.get("/api/reception?employee_id=2")
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    first = response.json()
+    assert first["employee"] == {"id": 1, "name": "Alex Reception", "role": "staff"}
+    assert [task["title"] for task in first["tasks"]] == ["Alex Manila task"]
+    assert first["handover"]["title"] == "Reception handover"
+    assert "Full note omitted" not in response.text
+    assert first["can_receive"] is True
+    assert client.post("/api/auth/logout", headers={"Origin": ORIGIN}).status_code == 200
+    assert client.get("/api/reception").status_code == 401
+    sign_in(client, 2)
+    second = client.get("/api/reception").json()
+    assert second["employee"]["name"] == "Sam Reception"
+    assert [task["title"] for task in second["tasks"]] == ["Sam Manila task"]
+    assert second["can_receive"] is False
+
+
+def test_permission_and_temporary_password(workspace):
+    client, _ = workspace
+    sign_in(client, 3)
+    assert client.get("/api/reception").status_code == 403
+    sign_in(client, 4)
+    blocked = client.get("/api/reception")
+    assert blocked.status_code == 428
+    assert blocked.json()["code"] == "password_change_required"
+
+
+def test_reports_and_housekeeping_have_distinct_meanings(workspace):
+    client, session = workspace
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["bookings"] == {
+        "last_update_at": None, "stale": False, "arrivals": None, "checkouts": None,
+    }
+    checklist = json.dumps({key: False for key, _ in ITEMS})
+    with session() as db:
+        db.add_all([models.RoomArea(id=i, name=f"Fictional Room {i}") for i in range(1, 4)])
+        db.flush()
+        db.add_all([
+            AccountingRoomBooking(booking_id="1", origin="beds24", revision=1, status="confirmed",
+                                  room_ids_json="[1,2]", check_in="2026-11-02", check_out="2026-11-03", reported_at=NOW),
+            AccountingRoomBooking(booking_id="2", origin="beds24", revision=1, status="confirmed",
+                                  room_ids_json="[3]", check_in="2026-11-03", check_out="2026-11-04", reported_at=NOW),
+            models.RoomTurnover(room_area_id=1, service_date="2026-11-03", status="Needs cleaning",
+                                source="accounting", items_json=checklist),
+            models.RoomTurnover(room_area_id=2, service_date="2026-11-03", status="Cleared", vacated_confirmed=True,
+                                vacated_at=NOW, inspected_at=NOW, items_json=checklist),
+            models.RoomTurnover(room_area_id=3, service_date="2026-11-03", status="For inspection", items_json=checklist),
+        ])
+        db.commit()
+    response = client.get("/api/reception")
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["bookings"]["checkouts"] == 1
+    assert result["bookings"]["arrivals"] == 1
+    assert result["housekeeping"] == {"needs_cleaning": 1, "cleaning": 0, "for_inspection": 1, "cleared": 1}
+    with session() as db:
+        first = db.query(AccountingRoomBooking).filter_by(booking_id="1").one()
+        first.check_out = "2026-11-05"
+        first.room_ids_json = "[3]"
+        first.revision = 2
+        second = db.query(AccountingRoomBooking).filter_by(booking_id="2").one()
+        second.status = "cancelled"
+        db.commit()
+    changed = client.get("/api/reception").json()
+    assert changed["bookings"]["arrivals"] is None and changed["bookings"]["checkouts"] is None
+    with session() as db:
+        db.query(AccountingRoomBooking).update({"reported_at": NOW - timedelta(days=2)})
+        db.commit()
+    stale = client.get("/api/reception").json()
+    assert stale["bookings"]["stale"] and stale["bookings"]["last_update_at"]
+    assert stale["housekeeping"] == changed["housekeeping"]
