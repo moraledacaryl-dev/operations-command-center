@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from sqlalchemy import exists, func, insert, literal, select
 from sqlalchemy.exc import IntegrityError
 
 from .. import models
@@ -54,8 +55,10 @@ def _latest_id(db, user_id):
 def snapshot(db, user):
     if not enabled():
         return None
-    active = _active(db, user.id)
-    return {"active": _present(active) if active else None, "last_session_id": _latest_id(db, user.id)}
+    latest = db.query(models.ReceptionWorkSession).filter_by(user_id=user.id).order_by(
+        models.ReceptionWorkSession.id.desc()).first()
+    return {"active": _present(latest) if latest and latest.ended_at is None else None,
+            "last_session_id": latest.id if latest else None}
 
 
 def _check(db, user, expected_id):
@@ -98,13 +101,29 @@ def start(db, user, payload: StartSession):
     identity = db.query(ExternalUserIdentity.external_user_id).filter_by(
         user_id=user.id, source_app="hidden_oasis_staff_payroll", status="active",
     ).limit(2).all()
-    row = models.ReceptionWorkSession(
-        user_id=user.id, employee_name=user.name, department_id=department_id,
-        staff_source_id=identity[0][0] if len(identity) == 1 else None,
-        start_request_id=request_id, started_at=utc_now(),
-    )
-    db.add(row)
+    table = models.ReceptionWorkSession.__table__
+    latest = select(func.max(table.c.id)).where(table.c.user_id == user.id).scalar_subquery()
+    no_open = ~exists(select(table.c.id).where(table.c.user_id == user.id, table.c.ended_at.is_(None)))
+    same_history = latest.is_(None) if payload.previous_session_id is None else latest == payload.previous_session_id
+    # The condition is checked again atomically at the write itself. On SQLite,
+    # SELECT does not necessarily acquire the PostgreSQL-style user row lock,
+    # and an intervening open+close must still invalidate this stale request.
+    values = select(
+        literal(user.id), literal(user.name), literal(department_id),
+        literal(identity[0][0] if len(identity) == 1 else None, type_=table.c.staff_source_id.type),
+        literal(request_id), literal(utc_now(), type_=table.c.started_at.type),
+    ).where(no_open, same_history)
     try:
+        result = db.execute(insert(table).from_select(
+            ["user_id", "employee_name", "department_id", "staff_source_id", "start_request_id", "started_at"],
+            values,
+        ))
+        if result.rowcount != 1:
+            db.rollback()
+            existing = db.query(models.ReceptionWorkSession).filter_by(user_id=user.id, start_request_id=request_id).one_or_none()
+            if existing and not existing.ended_at:
+                return _present(existing)
+            raise HTTPException(409, "Work session changed. Refresh first.")
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -112,6 +131,7 @@ def start(db, user, payload: StartSession):
         if existing and not existing.ended_at:
             return _present(existing)
         raise HTTPException(409, "Work session changed. Refresh first.")
+    row = db.query(models.ReceptionWorkSession).filter_by(user_id=user.id, start_request_id=request_id).one()
     return _present(row)
 
 

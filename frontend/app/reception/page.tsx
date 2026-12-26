@@ -143,6 +143,8 @@ export default function ReceptionPage() {
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
   const shiftRequest = useRef<string | null>(null);
+  const shiftIntent = useRef<{employeeId:number; mode:'start'|'end'; previousId:number|null; activeId:number|null} | null>(null);
+  const [closedShiftNotice, setClosedShiftNotice] = useState(false);
   const [shiftError, setShiftError] = useState('');
   const [firstReview, setFirstReview] = useState(false);
   const [secondReview, setSecondReview] = useState(false);
@@ -199,6 +201,11 @@ export default function ReceptionPage() {
     setHandoverNote('');
     setShiftError('');
     shiftRequest.current = null;
+    shiftIntent.current = employee && workSession ? {
+      employeeId: employee.id, mode, previousId: workSession.last_session_id,
+      activeId: activeShift?.id ?? null,
+    } : null;
+    setClosedShiftNotice(false);
     setDrawer(mode);
   }
 
@@ -212,13 +219,21 @@ export default function ReceptionPage() {
       setHandoverNote('');
       setShiftError('');
       shiftRequest.current = null;
+      shiftIntent.current = null;
+      setClosedShiftNotice(false);
     }
   }, [employee?.id]);
 
   async function saveShift() {
     if (!employee || !workSession || !firstReview || !secondReview || shiftInFlight.current) return;
-    const expectedEmployee = employee.id;
-    const mode = drawer;
+    const intent = shiftIntent.current;
+    if (!intent || intent.employeeId !== employee.id || intent.mode !== drawer ||
+        intent.previousId !== workSession.last_session_id || intent.activeId !== (activeShift?.id ?? null)) {
+      setShiftError('The work session changed. Close this checklist and open it again.');
+      return;
+    }
+    const expectedEmployee = intent.employeeId;
+    const mode = intent.mode;
     shiftInFlight.current = true;
     setShiftSubmitting(true);
     setShiftError('');
@@ -228,19 +243,22 @@ export default function ReceptionPage() {
         await api.startReceptionWorkSession({
           expected_employee_id: expectedEmployee,
           request_id: shiftRequest.current,
-          previous_session_id: workSession.last_session_id,
+          previous_session_id: intent.previousId,
           handover_reviewed: firstReview, priorities_reviewed: secondReview,
         });
-      } else if (mode === 'end' && activeShift) {
-        await api.endReceptionWorkSession(activeShift.id, {
+      } else if (mode === 'end' && intent.activeId !== null) {
+        await api.endReceptionWorkSession(intent.activeId, {
           expected_employee_id: expectedEmployee, tasks_reviewed: firstReview,
           handover_reviewed: secondReview, handover_note: handoverNote,
         });
       } else return;
       setDrawer(null);
       shiftRequest.current = null;
+      shiftIntent.current = null;
+      // Logout revokes all sessions for the account. Never auto-revoke a
+      // newer work session from a delayed/retried close in another tab.
+      if (mode === 'end' && getStoredUser()?.id === expectedEmployee) setClosedShiftNotice(true);
       await refresh();
-      if (mode === 'end' && getStoredUser()?.id === expectedEmployee) await signOut();
     } catch (error) {
       setShiftError(error instanceof ApiError && error.status === 409
         ? 'The session changed. Refresh and check your shift before trying again.'
@@ -291,6 +309,7 @@ export default function ReceptionPage() {
           <span className={styles.ownerPreview}>{featuredNotice?.title ?? (ownerInbox.failure ? 'Unavailable' : ownerInbox.inbox ? 'No active notices' : 'Loading…')}</span>
         </button>
       </section>}
+      {closedShiftNotice && workSession && !activeShift && <span role="status">Work session closed. Sign out before leaving.</span>}
       {signoutError && <span role="alert">Sign-out failed. Try again.</span>}
       <button type="button" className={styles.refresh} onClick={() => void refresh()} aria-label="Refresh Operations"><Icon name="refresh" />Refresh</button>
     </div>
@@ -386,7 +405,7 @@ export default function ReceptionPage() {
           {drawer === 'end' && <label>Handover note (optional)<textarea maxLength={2000} value={handoverNote} disabled={shiftSubmitting} onChange={e => setHandoverNote(e.target.value)} /></label>}
           <p className={styles.note}>Cash opening, closing and variance are not confirmed here. Complete the assigned Accounting workflow separately.</p>
           {shiftError && <p role="alert">{shiftError}</p>}
-          <button type="button" className="btn primary" disabled={shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? !activeShift : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Close work session and sign out'}</button>
+          <button type="button" className="btn primary" disabled={shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? !activeShift : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Confirm closing'}</button>
         </> : <>
         <p>{drawer === 'start' ? 'Shift opening is unavailable here.' : 'Shift closing is unavailable here.'}</p>
         <dl className={styles.rows}>

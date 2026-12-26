@@ -98,6 +98,7 @@ async function fixture(page: Page) {
   });
   return {
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
+    replaceShift: () => { snapshot = {...snapshot,work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62}}; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
     loseInventory: () => { inventoryOutage = true; },
     deny: () => { denied = true; },
@@ -291,7 +292,7 @@ test('restricted cash shows only fresh data and clears on unavailable or failure
 });
 
 
-test('named work session records opening then closes and signs out, without confirming cash', async ({page}) => {
+test('named work session records opening then closes with explicit signout, without confirming cash', async ({page}) => {
   const data = await fixture(page);
   data.enableShift();
   data.allowLogout();
@@ -309,7 +310,32 @@ test('named work session records opening then closes and signs out, without conf
   await page.getByRole('checkbox', {name:'Reviewed today’s tasks'}).check();
   await page.getByRole('checkbox', {name:'Reviewed the handover for the next staff member'}).check();
   await page.getByLabel('Handover note (optional)').fill('Fictional handover');
-  await page.getByRole('button', {name:'Close work session and sign out'}).click();
+  await page.getByRole('button', {name:'Confirm closing'}).click();
+  await expect(page.getByText('Work session closed. Sign out before leaving.')).toBeVisible();
+  expect(data.logoutCalls()).toBe(0);
+  await page.getByRole('button', {name:'Sign out',exact:true}).click();
   await expect(page).toHaveURL(/\/login$/);
   expect(data.logoutCalls()).toBe(1);
+});
+
+
+test('stale shift drawer cannot close a new work session after refresh', async ({page}) => {
+  const data = await fixture(page);
+  data.enableShift();
+  await page.clock.install({time:new Date('2026-12-22T00:42:00Z')});
+  await page.goto('/reception');
+  await page.getByRole('button', {name:'Start Shift'}).click();
+  await page.getByRole('checkbox', {name:'Reviewed the prior handover'}).check();
+  await page.getByRole('checkbox', {name:'Reviewed today’s arrivals and priorities'}).check();
+  await page.getByRole('button', {name:'Confirm opening'}).click();
+  await expect(page.getByText('✓ Operations opened')).toBeVisible();
+  await page.getByRole('button', {name:'End Shift'}).click();
+  await page.getByRole('checkbox', {name:'Reviewed today’s tasks'}).check();
+  await page.getByRole('checkbox', {name:'Reviewed the handover for the next staff member'}).check();
+  data.replaceShift();
+  await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === '/api/reception' && r.ok()), page.clock.fastForward(60_000)]);
+  await expect(page.getByText(/Started.*8:45/)).toBeVisible();
+  await page.getByRole('button', {name:'Confirm closing'}).click();
+  await expect(page.getByRole('alert').filter({hasText:'The work session changed'})).toBeVisible();
+  expect(data.logoutCalls()).toBe(0);
 });

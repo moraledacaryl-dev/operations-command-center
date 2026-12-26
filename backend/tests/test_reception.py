@@ -282,3 +282,33 @@ def test_work_sessions_named_idempotent_and_isolated(workspace, monkeypatch):
     sign_in(client, 1)
     next_start = {**late_request, "previous_session_id": opened["id"]}
     assert client.post("/api/reception/work-session/start", json=next_start, headers=headers).status_code == 200
+
+
+def test_sqlite_stale_start_is_rejected_after_intervening_open_and_close(workspace, monkeypatch):
+    from app.routers.reception import work_sessions
+    client, session = workspace
+    monkeypatch.setenv("RECEPTION_WORK_SESSIONS_ENABLED", "true")
+    monkeypatch.setattr(work_sessions, "utc_now", lambda: NOW + timedelta(hours=2))
+    sign_in(client, 1)
+    original_latest_id = work_sessions._latest_id
+
+    def simulate_intervening_session(db, user_id):
+        previous = original_latest_id(db, user_id)
+        with session() as other:
+            other.add(models.ReceptionWorkSession(
+                user_id=user_id, employee_name="Alex Reception", department_id=1,
+                start_request_id="intervening-request", started_at=NOW,
+                ended_at=NOW + timedelta(hours=1),
+            ))
+            other.commit()
+        return previous
+
+    monkeypatch.setattr(work_sessions, "_latest_id", simulate_intervening_session)
+    result = client.post("/api/reception/work-session/start", headers={"Origin": ORIGIN}, json={
+        "expected_employee_id": 1, "request_id": "39ce27be-3ea5-49c9-9c20-2041c8c58e69",
+        "previous_session_id": None, "handover_reviewed": True, "priorities_reviewed": True,
+    })
+    assert result.status_code == 409, result.text
+    with session() as db:
+        row = db.query(models.ReceptionWorkSession).one()
+        assert row.start_request_id == "intervening-request" and row.ended_at is not None

@@ -60,7 +60,7 @@ One open work session per named staff login, idempotent retries, stale-tab
 protection and optional existing Front Desk handover notes are recorded in the
 database. The opening checklist collapses after saving, while today’s tasks and
 handover remain available. No simultaneous calendar/payroll or financial writes.
-Closing the work session can sign out the same named account after success.
+Closing the work session confirms the close and prompts the same named account to explicitly sign out. Automatic logout is avoided because a delayed retry could revoke a newer work session in another tab. The checklist captures the exact session on open and rejects a changed snapshot.
 
 This is **not yet the full end-of-shift cash close**. Cash opening/count,
 Accounting balance/variance verification, role assignment, exception review
