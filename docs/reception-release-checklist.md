@@ -31,3 +31,17 @@ Production release 230081fbea13518ba0c517e881309cb48d3c2e81 is the existing heal
 - Staff #303 published schedule/approved attendance projection.
 
 All candidate code is separate from live production until the release gates above pass.
+
+### Verified Staff employee crosswalk (live account audit follow-up)
+Live legacy Operations identity records may use historical login IDs rather
+than Staff employee IDs; do not repoint them or infer a staff match from names.
+All live/staging Reception source reads require the owner-reviewed,
+server-only `RECEPTION_STAFF_EMPLOYEE_LINKS_JSON` mapping from unique active
+named Operations user IDs to unique active canonical Staff employee IDs, with
+both user and employee membership independently confirmed. Values are strings of
+positive canonical integers. Duplicate, malformed, missing or out-of-scope
+mapping fails closed; current Operations user must still be active, have a
+named login and belong to Front Desk. Separate per-panel user allowlists remain
+required. No credential, historical identity or other staff permission change.
+Owner-approved mapping must be refreshed if named staff change. Local/test
+legacy fixtures are not a live authorization path.
