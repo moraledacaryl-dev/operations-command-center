@@ -2,7 +2,9 @@
 
 Candidate requires Accounting's separate draft PR #441; no merge or deploy.
 Server transport is default disabled, explicit named Operations user allowlist,
-and configured exact HTTPS Accounting host and endpoint. Environment:
+unique active canonical Staff & Payroll identity link (missing/ambiguous held),
+and configured exact HTTPS Accounting host and endpoint. No owner or manager
+automatic bypass. Environment:
 `RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED=true`,
 `RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS` (comma-separated authorized IDs),
 `RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL` ending exactly

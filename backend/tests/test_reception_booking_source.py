@@ -17,6 +17,7 @@ def configure(monkeypatch):
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_HOST", "accounting.example.test")
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", KEY)
     monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    monkeypatch.setattr(service, "_canonical_staff_link", lambda db, user_id: True)
 
 
 def payload():
@@ -35,22 +36,22 @@ def test_scope_default_off_allowlist_and_exact_destination(monkeypatch):
     calls = []
     monkeypatch.setattr(service, "_fetch", lambda url, key: calls.append((url, key)) or payload())
     monkeypatch.delenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED", raising=False)
-    assert service.booking_source_evidence(1) is None
+    assert service.booking_source_evidence(None, 1) is None
     configure(monkeypatch)
-    assert service.booking_source_evidence(2) is None
+    assert service.booking_source_evidence(None, 2) is None
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS", "1,broken")
-    assert service.booking_source_evidence(1) is None
+    assert service.booking_source_evidence(None, 1) is None
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS", "1")
     for bad in (URL.replace("https:", "http:"), URL.replace("accounting.", "other."),
                 URL+"?key=abc", URL+"/other"):
         monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL", bad)
-        assert service.booking_source_evidence(1) is None
+        assert service.booking_source_evidence(None, 1) is None
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL", URL)
     monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_KEY", KEY)
-    assert service.booking_source_evidence(1) is None
+    assert service.booking_source_evidence(None, 1) is None
     assert calls == []
     monkeypatch.delenv("RECEPTION_ACCOUNTING_CASH_KEY")
-    result = service.booking_source_evidence(1)
+    result = service.booking_source_evidence(None, 1)
     assert calls == [(URL, KEY)]
     assert result["complete_manifest_verified"] is False and result["source_heartbeat_at"] is None
     assert set(result) == {"coverage", "complete_manifest_verified", "source_heartbeat_at",
@@ -68,11 +69,11 @@ def test_stale_malformed_and_future_evidence_hold(monkeypatch):
         {**payload(), "latest_mapped_error_attempt_at": (NOW + timedelta(seconds=1)).isoformat()},
     ):
         monkeypatch.setattr(service, "_fetch", lambda url, key, bad=bad: bad)
-        assert service.booking_source_evidence(1) is None
+        assert service.booking_source_evidence(None, 1) is None
     def fail(url, key):
         raise httpx.ConnectError("offline")
     monkeypatch.setattr(service, "_fetch", fail)
-    assert service.booking_source_evidence(1) is None
+    assert service.booking_source_evidence(None, 1) is None
 
 
 def test_transport_no_redirect_or_oversized_response(monkeypatch):

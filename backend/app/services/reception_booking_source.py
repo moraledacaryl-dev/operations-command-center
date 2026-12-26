@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from ..clock import utc_now
+from ..integration_models import ExternalUserIdentity
 
 PATH = "/api/integrations/reception/booking-source-evidence"
 HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
@@ -35,13 +36,20 @@ def _time(value, now):
     return stamp.astimezone(timezone.utc)
 
 
-def booking_source_evidence(user_id: int):
+def _canonical_staff_link(db, user_id: int):
+    links = db.query(ExternalUserIdentity.external_user_id).filter_by(
+        user_id=user_id, source_app="hidden_oasis_staff_payroll", status="active",
+    ).limit(2).all()
+    return len(links) == 1 and isinstance(links[0][0], str) and bool(links[0][0].strip())
+
+
+def booking_source_evidence(db, user_id: int):
     if os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED") != "true":
         return None
     ids = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS", "").split(",")
     if any(not re.fullmatch(r"[1-9][0-9]{0,9}", item.strip()) for item in ids):
         return None
-    if user_id not in {int(item.strip()) for item in ids}:
+    if user_id not in {int(item.strip()) for item in ids} or not _canonical_staff_link(db, user_id):
         return None
 
     url = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL", "").strip()

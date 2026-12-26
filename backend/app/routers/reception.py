@@ -95,7 +95,7 @@ def reception(user: models.User = Depends(require_user), db: Session = Depends(g
         "read_at": now,
         "front_desk_id": front_desk_id,
         "bookings": booking_updates(db, now),
-        "booking_source_evidence": booking_source_evidence(user.id),
+        "booking_source_evidence": booking_source_evidence(db, user.id),
         "accounting_cash": cash_snapshot(user.id),
         "work_session": work_sessions.snapshot(db, user),
         "housekeeping": housekeeping if turnover_rows else None,

@@ -282,3 +282,49 @@ def test_work_sessions_named_idempotent_and_isolated(workspace, monkeypatch):
     sign_in(client, 1)
     next_start = {**late_request, "previous_session_id": opened["id"]}
     assert client.post("/api/reception/work-session/start", json=next_start, headers=headers).status_code == 200
+
+
+def test_booking_evidence_requires_unique_active_canonical_staff_link(workspace, monkeypatch):
+    from app.integration_models import ExternalUserIdentity
+    from app.services import reception_booking_source as service
+
+    client, session = workspace
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED", "true")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS", "1,2")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL",
+                       "https://accounting.example.test/api/integrations/reception/booking-source-evidence")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_HOST", "accounting.example.test")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "fictional-unique-evidence-service-key-6672")
+    monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    calls = []
+    def fetch(url, key):
+        calls.append(url)
+        return {"coverage": "partial_mirror_evidence", "complete_manifest_verified": False,
+                "source_heartbeat_at": None, "retrieved_at": NOW.isoformat(),
+                "latest_linked_successful_mirror_at": None, "latest_mapped_error_attempt_at": None}
+    monkeypatch.setattr(service, "_fetch", fetch)
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["booking_source_evidence"] is None
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll",
+                                    external_user_id="fiction-staff-1", status="inactive"))
+        db.commit()
+    assert client.get("/api/reception").json()["booking_source_evidence"] is None
+    with session() as db:
+        row = db.query(ExternalUserIdentity).filter_by(user_id=1).one()
+        row.status = "active"
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll",
+                                    external_user_id="fiction-staff-2", status="active"))
+        db.commit()
+    assert client.get("/api/reception").json()["booking_source_evidence"] is None
+    assert calls == []
+    with session() as db:
+        second = db.query(ExternalUserIdentity).filter_by(external_user_id="fiction-staff-2").one()
+        second.status = "inactive"
+        db.commit()
+    result = client.get("/api/reception").json()["booking_source_evidence"]
+    assert result["coverage"] == "partial_mirror_evidence"
+    assert len(calls) == 1 and "fiction-staff" not in json.dumps(result)
+    sign_in(client, 2)
+    assert client.get("/api/reception?employee_id=1").json()["booking_source_evidence"] is None
+    assert len(calls) == 1
