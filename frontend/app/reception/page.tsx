@@ -142,7 +142,7 @@ export default function ReceptionPage() {
   const cash = cashAge >= -20_000 && cashAge < 120_000 ? candidateCash : null;
   const posSummary = freshReceptionSource(snapshot?.pos_summary, now);
   const staffing = freshReceptionSource(snapshot?.staffing, now);
-  const scheduledNames = [...new Set(staffing?.schedule.shifts_today?.filter(s => s.scheduled_now).map(s => s.display_name) ?? [])];
+  const scheduledNames = Array.from(new Set(staffing?.schedule.shifts_today?.filter(s => s.scheduled_now).map(s => s.display_name) ?? []));
   const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | 'departments' | 'staff' | null>(null);
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
