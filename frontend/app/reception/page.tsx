@@ -14,7 +14,7 @@ import styles from './reception.module.css';
 
 const REFRESH_MS = 60_000;
 // Enable each shortcut only after Reception access to its destination is verified.
-const receptionAccountingUrl = process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_ACCOUNTING_APP_URL : undefined;
+const receptionAccountingUrl = process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL : undefined;
 const receptionPosUrl = process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_POS_APP_URL : undefined;
 const receptionStaffUrl = process.env.NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_STAFF_PAYROLL_APP_URL : undefined;
 

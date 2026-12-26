@@ -212,8 +212,8 @@ test('panel shortcuts follow verified configuration', async ({ page }) => {
   await page.goto('/reception');
   await expect(page.getByRole('heading', { name: 'Rooms & Guests', exact: true })).toBeVisible();
   const cases = [
-    ['Rooms & Guests', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, process.env.NEXT_PUBLIC_ACCOUNTING_APP_URL],
-    ['Daily Transactions', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, process.env.NEXT_PUBLIC_ACCOUNTING_APP_URL],
+    ['Rooms & Guests', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL],
+    ['Daily Transactions', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL],
     ['Breakfast', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED, process.env.NEXT_PUBLIC_POS_APP_URL],
     ['Live Departments', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED, process.env.NEXT_PUBLIC_POS_APP_URL],
     ['Staff On Duty', 'Open Staff & Payroll', process.env.NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED, process.env.NEXT_PUBLIC_STAFF_PAYROLL_APP_URL],

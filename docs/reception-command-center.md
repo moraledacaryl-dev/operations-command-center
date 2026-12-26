@@ -36,6 +36,6 @@ The owner panel adds migration `0022_owner_notices`. Apply it through the existi
 
 ## Optional panel shortcuts
 
-Reception's Accounting, POS and Staff & Payroll shortcuts are hidden by default. After verifying each destination and Reception account permissions, set the respective `NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED`, `NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED` or `NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED` to `true` at frontend build time and configure the corresponding `NEXT_PUBLIC_*_APP_URL`. Rebuild to change these public flags. The links open separate sessions in new tabs; they do not grant access or enforce destination authorization. Keep unverified links disabled.
+Reception's Accounting, POS and Staff & Payroll shortcuts are hidden by default. After verifying each destination and Reception account permissions, set the respective `NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED`, `NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED` or `NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED` to `true` at frontend build time and configure the destination URL: `NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL`, `NEXT_PUBLIC_POS_APP_URL` or `NEXT_PUBLIC_STAFF_PAYROLL_APP_URL`. Rebuild to change these public flags. The links open separate sessions in new tabs; they do not grant access or enforce destination authorization. Keep unverified links disabled.
 
 These shortcuts do not change data synchronization or enable held panel metrics. Accounting's Bookings page provides a separate Beds24 shortcut; booking edits remain in Beds24 under the read-only mirror workflow.
