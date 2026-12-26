@@ -45,3 +45,10 @@ named login and belong to Front Desk. Separate per-panel user allowlists remain
 required. No credential, historical identity or other staff permission change.
 Owner-approved mapping must be refreshed if named staff change. Local/test
 legacy fixtures are not a live authorization path.
+
+For same-host production, use exact private HTTP loopback Accounting
+`127.0.0.1:8000` for the drawer and property-scoped mirror endpoints, with
+distinct dedicated keys. The source independently rejects forwarded requests;
+public proxy access is not part of this bridge. When a property-scoped
+booking source is configured, suppress legacy unscoped mirror arrival and
+checkout counts, even on source outage. The legacy mirror has no property ID.

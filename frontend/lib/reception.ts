@@ -49,6 +49,7 @@ export type ReceptionSnapshot = {
     stale: boolean;
     arrivals: number | null;
     checkouts: number | null;
+    property_scope_only?: boolean;
   };
   booking_schedule?: {
     coverage: 'validated_paginated_scheduled_booking_groups';

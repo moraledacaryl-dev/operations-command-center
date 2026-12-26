@@ -60,8 +60,10 @@ def booking_source_evidence(db, user_id: int):
         return None
     try:
         parts = urlsplit(url)
-        if (parts.scheme != "https" or parts.hostname != allowed_host or parts.username is not None or
-                parts.password is not None or parts.port not in (None, 443) or parts.query or parts.fragment or parts.path != PATH):
+        loopback = (parts.scheme == "http" and parts.hostname == "127.0.0.1" and parts.port == 8000)
+        trusted_https = (parts.scheme == "https" and parts.hostname == allowed_host and parts.port in (None, 443))
+        if (not (loopback or trusted_https) or parts.username is not None or
+                parts.password is not None or parts.query or parts.fragment or parts.path != PATH):
             return None
         data = _fetch(url, key)
         now = utc_now()

@@ -128,6 +128,7 @@ async function fixture(page: Page, owner = false) {
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     replaceShift: () => { snapshot = {...snapshot,work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62}}; },
     setSchedule: (schedule: ReceptionSnapshot["booking_schedule"]) => { snapshot = { ...snapshot, booking_schedule: schedule }; },
+    scopeProperty: () => { snapshot = {...snapshot,bookings:{last_update_at:null,stale:false,arrivals:null,checkouts:null,property_scope_only:true}}; },
     setBookingEvidence: (evidence: ReceptionSnapshot["booking_source_evidence"]) => { snapshot = { ...snapshot, booking_source_evidence: evidence }; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
     setSources: (pos: ReceptionSnapshot['pos_summary'], staffing: ReceptionSnapshot['staffing']) => { snapshot = {...snapshot, pos_summary: pos, staffing}; },
@@ -546,6 +547,12 @@ test('fully populated named Reception dashboard fits both workstation scales wit
   await expect(page.getByText(/Last linked booking sync:/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(864);
   const fallbackCard = page.locator('section').filter({has:page.getByRole('heading',{name:'Rooms & Guests',exact:true})});
+  expect(await fallbackCard.evaluate(s=>s.scrollHeight-s.clientHeight)).toBeLessThanOrEqual(1);
+  data.scopeProperty();
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(fallbackCard.getByText('Property sync · not a full schedule')).toBeVisible();
+  await expect(fallbackCard.getByText(/Unscoped counts hidden/)).toBeVisible();
+  await expect(fallbackCard.getByText(/Last linked booking sync:/)).toBeVisible();
   expect(await fallbackCard.evaluate(s=>s.scrollHeight-s.clientHeight)).toBeLessThanOrEqual(1);
 });
 

@@ -91,3 +91,16 @@ def test_transport_no_redirect_or_oversized_response(monkeypatch):
     monkeypatch.setattr(service.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(huge), **kw))
     with pytest.raises(ValueError):
         service._fetch(URL, KEY)
+
+
+def test_private_loopback_mirror_only(monkeypatch):
+    configure(monkeypatch)
+    calls = []
+    monkeypatch.setattr(service, "_fetch", lambda url, key: calls.append(url) or payload())
+    url = "http://127.0.0.1:8000/api/integrations/reception/booking-source-evidence"
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL", url)
+    assert service.booking_source_evidence(None, 1) is not None
+    for bad in (url.replace("8000", "8100"), url.replace("127.0.0.1", "localhost"), url + "?x=1"):
+        monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL", bad)
+        assert service.booking_source_evidence(None, 1) is None
+    assert calls == [url]

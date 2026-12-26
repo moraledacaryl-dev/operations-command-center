@@ -522,3 +522,16 @@ def test_schedule_scope_canonical_numeric_link_and_partial_fallback(workspace, m
     blocked = client.get("/api/reception?employee_id=1").json()
     assert blocked["booking_schedule"] is None and blocked["booking_source_evidence"] is None
     assert calls == ["schedule", "partial"]
+
+
+def test_property_scope_never_displays_unscoped_mirror_counts(monkeypatch):
+    from unittest.mock import Mock
+    from app.routers.reception import booking_updates
+    from datetime import datetime, timezone
+    db = Mock()
+    for flag in ("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED", "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_ENABLED"):
+        monkeypatch.setenv(flag, "true")
+        result = booking_updates(db, datetime.now(timezone.utc))
+        assert result == {"last_update_at": None, "stale": False, "arrivals": None, "checkouts": None, "property_scope_only": True}
+        db.query.assert_not_called()
+        monkeypatch.delenv(flag)

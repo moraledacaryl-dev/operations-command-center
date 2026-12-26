@@ -66,9 +66,11 @@ def _authorized_source(user_id: int, prefix: str, path: str):
         return None
     try:
         parts = urlsplit(url)
+        loopback = (parts.scheme == "http" and parts.hostname == "127.0.0.1" and parts.port == 8000)
+        trusted_https = (parts.scheme == "https" and parts.hostname in trusted_hosts and parts.port in (None, 443))
         if (not url.isascii() or not url.isprintable() or
-                parts.scheme != "https" or parts.hostname not in trusted_hosts or
-                parts.username or parts.password or parts.port not in (None, 443) or
+                not (loopback or trusted_https) or
+                parts.username or parts.password or
                 parts.query or parts.fragment or parts.path != path or
                 len(key) < 32 or not key.isascii() or not key.isprintable() or
                 _is_placeholder(key) or key in other_keys):

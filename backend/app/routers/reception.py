@@ -1,4 +1,5 @@
 """Read-only Operations snapshot for the Reception workspace."""
+import os
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -29,6 +30,12 @@ BOOKING_UPDATE_WINDOW = timedelta(hours=24)
 
 def booking_updates(db: Session, now):
     """The change feed has no heartbeat or completeness signal."""
+    # The legacy mirror has no property ID. Never assign aggregate reports
+    # from multiple properties to the owner-approved property.
+    if (os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED") == "true" or
+            os.getenv("RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_ENABLED") == "true"):
+        return {"last_update_at": None, "stale": False, "arrivals": None,
+                "checkouts": None, "property_scope_only": True}
     bookings = db.query(AccountingRoomBooking).filter(AccountingRoomBooking.origin.in_(("beds24", "accounting")))
     last = bookings.with_entities(func.max(AccountingRoomBooking.reported_at)).scalar()
     day = now.astimezone(PROPERTY_TIMEZONE).date().isoformat()

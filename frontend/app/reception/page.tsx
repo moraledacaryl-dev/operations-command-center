@@ -393,7 +393,7 @@ export default function ReceptionPage() {
           </dl>
           <p className={`${styles.note} ${styles.bookingNote}`}>Read {compactBookingTime(bookingSchedule.source_read_finished_at, now)}. Actual checkouts and in-house guests unverified.</p>
         </> : <>
-          <p className={styles.caption}>Partial Accounting reports · not a full schedule</p>
+          <p className={styles.caption}>{snapshot.bookings.property_scope_only ? "Property sync · not a full schedule" : "Partial Accounting reports · not a full schedule"}</p>
           <dl className={styles.metrics}>
             <Metric label="Reported arrivals" value={snapshot.bookings.arrivals} />
             <Metric label="Reported checkouts" value={snapshot.bookings.checkouts} />
@@ -401,7 +401,7 @@ export default function ReceptionPage() {
           </dl>
           <p className={`${styles.note} ${styles.bookingNote}`}>{lastBookingUpdate
             ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last report {compactBookingTime(lastBookingUpdate, now)}. </>
-            : 'Accounting reports unavailable. '}
+            : snapshot.bookings.property_scope_only ? "Unscoped counts hidden. " : "Accounting reports unavailable. "}
             {bookingEvidence && <>
               {bookingEvidence.latest_linked_successful_mirror_at
                 ? <>Last linked booking sync: {compactBookingTime(bookingEvidence.latest_linked_successful_mirror_at, now)}. </>

@@ -203,3 +203,16 @@ def test_source_specific_and_other_reception_credentials_cannot_be_reused(monkey
     monkeypatch.delenv("INTEGRATION_API_KEYS_JSON")
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", KEY)
     assert service.drawer_summary(None, user(1)) is None
+
+
+def test_exact_private_loopback_drawer_only(monkeypatch):
+    configure(monkeypatch)
+    calls = []
+    monkeypatch.setattr(service, "_fetch", lambda url, key: calls.append(url) or summary_payload())
+    url = "http://127.0.0.1:8000/api/integrations/reception/daily-drawer-summary"
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_DRAWER_SUMMARY_URL", url)
+    assert service.drawer_summary(None, user(1)) is not None
+    for bad in (url.replace("8000", "8100"), url.replace("127.0.0.1", "localhost"), url + "?x=1"):
+        monkeypatch.setenv("RECEPTION_ACCOUNTING_DRAWER_SUMMARY_URL", bad)
+        assert service.drawer_summary(None, user(1)) is None
+    assert calls == [url]
