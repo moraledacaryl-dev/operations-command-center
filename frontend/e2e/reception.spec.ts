@@ -98,6 +98,7 @@ async function fixture(page: Page) {
   });
   return {
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
+    setBookingEvidence: (evidence: ReceptionSnapshot["booking_source_evidence"]) => { snapshot = { ...snapshot, booking_source_evidence: evidence }; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
     loseInventory: () => { inventoryOutage = true; },
     deny: () => { denied = true; },
@@ -312,4 +313,26 @@ test('named work session records opening then closes and signs out, without conf
   await page.getByRole('button', {name:'Close work session and sign out'}).click();
   await expect(page).toHaveURL(/\/login$/);
   expect(data.logoutCalls()).toBe(1);
+});
+
+
+test('booking source evidence is partial and never a complete booking or guest manifest', async ({ page }) => {
+  const data = await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  data.setBookingEvidence({
+    coverage: 'partial_mirror_evidence', complete_manifest_verified: false, source_heartbeat_at: null,
+    latest_linked_successful_mirror_at: '2026-12-22T00:31:00Z',
+    latest_mapped_error_attempt_at: '2026-12-22T00:35:00Z',
+    fetched_at: '2026-12-22T00:41:59Z',
+  });
+  await page.setViewportSize({ width: 1536, height: 864 });
+  await page.goto('/reception');
+  await expect(page.getByText(/Last linked booking sync:/)).toBeVisible();
+  await expect(page.getByText(/mapped sync error was recorded/)).toBeVisible();
+  await expect(page.getByText(/Full schedule and live source status unverified/)).toBeVisible();
+  await expect(page.getByText('In-house guests', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1536);
+  data.setBookingEvidence(null);
+  await page.getByRole('button', { name: 'Refresh Operations' }).click();
+  await expect(page.getByText(/Last linked booking sync:/)).toHaveCount(0);
 });

@@ -12,6 +12,7 @@ from ..database import get_db
 from ..integration_models import AccountingRoomBooking
 from ..services.accounting_room_workflow import ACTIVE
 from ..services.reception_accounting import cash_snapshot
+from ..services.reception_booking_source import booking_source_evidence
 from ..services import reception_work_sessions as work_sessions
 from .api import require_user
 from .delivery_receiver_grants import current_receiver
@@ -94,6 +95,7 @@ def reception(user: models.User = Depends(require_user), db: Session = Depends(g
         "read_at": now,
         "front_desk_id": front_desk_id,
         "bookings": booking_updates(db, now),
+        "booking_source_evidence": booking_source_evidence(user.id),
         "accounting_cash": cash_snapshot(user.id),
         "work_session": work_sessions.snapshot(db, user),
         "housekeeping": housekeeping if turnover_rows else None,

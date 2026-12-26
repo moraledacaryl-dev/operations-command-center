@@ -252,6 +252,9 @@ export default function ReceptionPage() {
   }
 
   const lastBookingUpdate = snapshot?.bookings.last_update_at;
+  const candidateEvidence = snapshot?.booking_source_evidence;
+  const evidenceAge = now && candidateEvidence ? now.getTime() - Date.parse(candidateEvidence.fetched_at) : NaN;
+  const bookingEvidence = evidenceAge >= -20_000 && evidenceAge < 120_000 ? candidateEvidence : null;
   const housekeeping = snapshot?.housekeeping;
   const loadedAt = snapshot?.read_at;
   return <main className={styles.page} id="workspace-main" tabIndex={-1}>
@@ -306,6 +309,13 @@ export default function ReceptionPage() {
         <p className={styles.note}>{lastBookingUpdate
           ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last Accounting report received {formatPropertyDateTime(lastBookingUpdate)}.</>
           : 'Accounting reports unavailable.'}</p>
+        {bookingEvidence && <p className={styles.note}>
+          {bookingEvidence.latest_linked_successful_mirror_at
+            ? <>Last linked booking sync: {formatPropertyDateTime(bookingEvidence.latest_linked_successful_mirror_at)}. </>
+            : 'No verified linked booking sync time. '}
+          {bookingEvidence.latest_mapped_error_attempt_at && <>A mapped sync error was recorded {formatPropertyDateTime(bookingEvidence.latest_mapped_error_attempt_at)}. </>}
+          Full schedule and live source status unverified.
+        </p>}
       </Card>
 
       <Card title="My Shift" icon="shift" actions={<>
