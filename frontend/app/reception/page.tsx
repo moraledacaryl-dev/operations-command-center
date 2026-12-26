@@ -20,6 +20,15 @@ const receptionStaffUrl = process.env.NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED =
 
 const time = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 const date = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const manilaCalendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' });
+function manilaDay(value: Date) {
+  const parts = manilaCalendar.formatToParts(value);
+  return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-');
+}
+function compactBookingTime(value: string, now: Date | null) {
+  const timestamp = new Date(value);
+  return now && manilaDay(timestamp) === manilaDay(now) ? time.format(timestamp) : formatPropertyDateTime(value);
+}
 const roles: Record<string, string> = { owner: 'Owner', admin: 'Admin', manager: 'Manager', supervisor: 'Supervisor', lead: 'Team lead', staff: 'Staff' };
 
 function useReception() {
@@ -252,6 +261,12 @@ export default function ReceptionPage() {
   }
 
   const lastBookingUpdate = snapshot?.bookings.last_update_at;
+  const scheduleCandidate = snapshot?.booking_schedule;
+  const scheduleAge = now && scheduleCandidate ? now.getTime() - Date.parse(scheduleCandidate.fetched_at) : NaN;
+  const sourceAge = now && scheduleCandidate ? now.getTime() - Date.parse(scheduleCandidate.source_read_finished_at) : NaN;
+  const bookingSchedule = now && scheduleCandidate && scheduleCandidate.business_date === manilaDay(now)
+    && scheduleAge >= -20_000 && scheduleAge < 120_000
+    && sourceAge >= -20_000 && sourceAge < 120_000 ? scheduleCandidate : null;
   const candidateEvidence = snapshot?.booking_source_evidence;
   const evidenceAge = now && candidateEvidence ? now.getTime() - Date.parse(candidateEvidence.fetched_at) : NaN;
   const bookingEvidence = evidenceAge >= -20_000 && evidenceAge < 120_000 ? candidateEvidence : null;
@@ -300,22 +315,33 @@ export default function ReceptionPage() {
 
     {snapshot ? <div className={styles.grid}>
             <Card title="Rooms & Guests" icon="rooms" actions={<><ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink><RouteLink href="/housekeeping">Room readiness</RouteLink></>}>
-        <p className={styles.caption}>Recent Accounting reports for today · not a full schedule</p>
-        <dl className={styles.metrics}>
-          <Metric label="Reported arrivals" value={snapshot.bookings.arrivals} />
-          <Metric label="Reported checkouts" value={snapshot.bookings.checkouts} />
-          <Metric label="In-house guests" value={null} />
-        </dl>
-        <p className={styles.note}>{lastBookingUpdate
-          ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last Accounting report received {formatPropertyDateTime(lastBookingUpdate)}.</>
-          : 'Accounting reports unavailable.'}</p>
-        {bookingEvidence && <p className={styles.note}>
-          {bookingEvidence.latest_linked_successful_mirror_at
-            ? <>Last linked booking sync: {formatPropertyDateTime(bookingEvidence.latest_linked_successful_mirror_at)}. </>
-            : 'No verified linked booking sync time. '}
-          {bookingEvidence.latest_mapped_error_attempt_at && <>A mapped sync error was recorded {formatPropertyDateTime(bookingEvidence.latest_mapped_error_attempt_at)}. </>}
-          Full schedule and live source status unverified.
-        </p>}
+        {bookingSchedule ? <>
+          <p className={styles.caption}>Beds24 scheduled booking groups today</p>
+          <dl className={styles.metrics}>
+            <Metric label="Scheduled arrivals" value={bookingSchedule.scheduled_arrival_booking_groups} />
+            <Metric label="Scheduled checkouts" value={bookingSchedule.scheduled_checkout_booking_groups} />
+            <Metric label="Overnight groups" value={bookingSchedule.scheduled_overnight_booking_groups} />
+          </dl>
+          <p className={styles.note}>Read {compactBookingTime(bookingSchedule.source_read_finished_at, now)}. Actual checkouts and in-house guests unverified.</p>
+        </> : <>
+          <p className={styles.caption}>Partial Accounting reports · not a full schedule</p>
+          <dl className={styles.metrics}>
+            <Metric label="Reported arrivals" value={snapshot.bookings.arrivals} />
+            <Metric label="Reported checkouts" value={snapshot.bookings.checkouts} />
+            <Metric label="In-house guests" value={null} />
+          </dl>
+          <p className={styles.note}>{lastBookingUpdate
+            ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last report {compactBookingTime(lastBookingUpdate, now)}. </>
+            : 'Accounting reports unavailable. '}
+            {bookingEvidence && <>
+              {bookingEvidence.latest_linked_successful_mirror_at
+                ? <>Last linked booking sync: {compactBookingTime(bookingEvidence.latest_linked_successful_mirror_at, now)}. </>
+                : 'No linked booking sync time. '}
+              {bookingEvidence.latest_mapped_error_attempt_at && <>A mapped sync error was recorded {compactBookingTime(bookingEvidence.latest_mapped_error_attempt_at, now)}. </>}
+            </>}
+            Full schedule and live source status unverified.
+          </p>
+        </>}
       </Card>
 
       <Card title="My Shift" icon="shift" actions={<>
