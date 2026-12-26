@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, Boolean, Column, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, Boolean, Column, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from .clock import UTCDateTime as DateTime, utc_now
 from .database import Base
@@ -501,3 +501,64 @@ class RoomUsageRevision(Base, TimestampMixin):
     approved_by_name = Column(String(180), nullable=True)
     approved_by_role = Column(String(40), nullable=True)
     inventory_record_id = Column(String(36), nullable=True)
+
+
+class ReceptionWorkSession(Base):
+    """Named Operations work session; not a payroll clock or Accounting close."""
+    __tablename__ = "reception_work_sessions"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    employee_name = Column(String(120), nullable=False)
+    staff_source_id = Column(String(160), nullable=True)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=False)
+    start_request_id = Column(String(36), nullable=False)
+    started_at = Column(DateTime, nullable=False)
+    ended_at = Column(DateTime, nullable=True)
+    handover_note_id = Column(Integer, ForeignKey("shift_notes.id"), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "start_request_id", name="uq_reception_start_request"),
+        CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="ck_reception_session_times"),
+        Index("uq_reception_open_user", "user_id", unique=True,
+              sqlite_where=ended_at.is_(None), postgresql_where=ended_at.is_(None)),
+    )
+
+class ReceptionCashCustody(Base):
+    """One named work session holding one explicitly configured physical drawer."""
+    __tablename__ = "reception_cash_custody"
+    id = Column(Integer, primary_key=True)
+    session_id = Column(Integer, ForeignKey("reception_work_sessions.id"), nullable=False, unique=True)
+    drawer_code = Column(String(80), nullable=False)
+    drawer_label = Column(String(120), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    employee_name = Column(String(120), nullable=False)
+    staff_source_id = Column(String(19), nullable=False)
+    claimed_at = Column(DateTime, nullable=False)
+    released_at = Column(DateTime, nullable=True)
+    __table_args__ = (
+        CheckConstraint("released_at IS NULL OR released_at >= claimed_at", name="ck_reception_cash_custody_times"),
+        Index("uq_reception_cash_open_drawer", "drawer_code", unique=True,
+              sqlite_where=released_at.is_(None), postgresql_where=released_at.is_(None)),
+    )
+
+
+class ReceptionCashObservation(Base):
+    """Immutable actual physical count; never a ledger balance or reconciliation."""
+    __tablename__ = "reception_cash_observations"
+    id = Column(Integer, primary_key=True)
+    custody_id = Column(Integer, ForeignKey("reception_cash_custody.id"), nullable=False)
+    kind = Column(String(10), nullable=False)
+    request_id = Column(String(36), nullable=False)
+    payload_sha256 = Column(String(64), nullable=False)
+    amount_centavos = Column(BigInteger, nullable=False)
+    currency = Column(String(3), nullable=False)
+    property_day = Column(String(10), nullable=False)
+    recorded_at = Column(DateTime, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("custody_id", "kind", name="uq_reception_cash_kind"),
+        UniqueConstraint("custody_id", "request_id", name="uq_reception_cash_request"),
+        CheckConstraint("kind IN ('opening','closing')", name="ck_reception_cash_kind"),
+        CheckConstraint("currency = 'PHP'", name="ck_reception_cash_currency"),
+        CheckConstraint("amount_centavos >= 0 AND amount_centavos <= 999999999999",
+                        name="ck_reception_cash_centavos"),
+    )

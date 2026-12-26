@@ -16,7 +16,7 @@ These are the checkout revisions audited for the PR. The Cloud network returned 
 
 ## Booking freshness and permissions
 
-Operations reads the existing Accounting projection of Beds24 change events. It has no snapshot heartbeat, complete guest manifest, or balance fields. Reception shows recent reports for the Manila property day and the time Operations last received a Beds24-derived change. The 24-hour display window limits the recency of the booking figures. A missing figure is shown as unavailable. A combined-room booking counts once. Scheduled checkout reports do not establish actual departure. The separate Room Cleaning metrics use Operations turnover records and verified inspection.
+Operations reads the existing Accounting projection of booking change events, including Beds24 mirrors and Accounting-local bookings. It has no snapshot heartbeat, complete guest manifest, or balance fields. Reception shows recent reports for the Manila property day and the time Operations last received an Accounting booking change. The 24-hour display window limits the recency of the booking figures; the last report time is not a source-health or completeness signal. A missing figure is shown as unavailable. A combined-room booking counts once. Scheduled checkout reports do not establish actual departure. The separate Room Cleaning metrics use Operations turnover records and verified inspection.
 
 The dashboard batches local data into one private, uncached response and refreshes once per visible minute. Inventory checks are independent and scoped to the signed-in person. External application shortcuts are held pending access verification. Sensitive journal, HR, banking and guest financial details are omitted from the Reception response.
 
@@ -33,3 +33,89 @@ Seen and checklist completion are optional, separate records. The owner may disp
 ## Release and rollback
 
 The owner panel adds migration `0022_owner_notices`. Apply it through the existing protected release process after a verified backup. Use a forward application revert that retains migration `0022_owner_notices` and the notice tables. Readiness requires the release and database heads to match. The downgrade guard preserves notice history once records exist. Existing connector provisioning stays outside this change. Live training updates remain gated on verifying the actual workflow.
+
+## Optional panel shortcuts
+
+Reception's Accounting, POS and Staff & Payroll shortcuts are hidden by default. After verifying each destination and Reception account permissions, set the respective `NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED`, `NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED` or `NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED` to `true` at frontend build time and configure the destination URL: `NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL`, `NEXT_PUBLIC_POS_APP_URL` or `NEXT_PUBLIC_STAFF_PAYROLL_APP_URL`. Rebuild to change these public flags. The links open separate sessions in new tabs; they do not grant access or enforce destination authorization. Keep unverified links disabled.
+
+These shortcuts do not change data synchronization or enable held panel metrics. Accounting's Bookings page provides a separate Beds24 shortcut; Beds24-owned booking details are edited in Beds24 under the read-only mirror workflow; Accounting-only changes remain local and are not written back.
+
+## Optional restricted Accounting cash view
+
+Both sides default to off. Accounting offers a read-only, minimal view of exactly one closed reconciliation for the current business date and one configured active cash drawer. It returns opening ledger balance, counted cash and variance, currency and timestamps; it is not a daily total or a live collections figure. No guest, bank, payroll, notes or automatic postings are included. Missing, open, ambiguous or invalid data is unavailable rather than zero. A negative counted cash value is invalid; zero remains valid.
+
+Accounting server configuration: `ACCOUNTING_RECEPTION_CASH_ENABLED`, `ACCOUNTING_RECEPTION_CASH_ACCOUNT_ID`, and a dedicated `ACCOUNTING_RECEPTION_CASH_KEY`. Operations server configuration: `RECEPTION_ACCOUNTING_CASH_ENABLED`, `RECEPTION_ACCOUNTING_CASH_USER_IDS` (explicit comma-separated Operations user IDs), `RECEPTION_ACCOUNTING_CASH_URL` (trusted HTTPS endpoint ending in `/integrations/reception/daily-cash`), and the matching `RECEPTION_ACCOUNTING_CASH_KEY`. These are server-only; do not put secrets in frontend variables or version control. No values are provisioned by this change.
+
+Operations checks Front Desk access and the explicit user list before making a bounded, no-redirect request. It validates the business date, amounts, currency and recent retrieval timestamp, drops extra fields, and sends a private no-store response. The panel labels the reconciliation and fetch time; it hides the figures after two minutes, on an invalid response or on failure. Cash and online collections remain unavailable. This path does not write to Accounting or Beds24.
+
+Before enabling, use the protected review and release process to verify the cash drawer mapping, date and currency semantics, named-user access, HTTPS/network isolation, secret storage and rotation, and outage behavior with fictional data. Confirm agreement between the two services and review the endpoint exposure. Keep both flags off until those checks pass; turn them off to roll back the view. The shortcut flag is independent and grants no access.
+
+
+### Named Operations work-session candidate (default off)
+
+`RECEPTION_WORK_SESSIONS_ENABLED=true` enables a new, explicitly Operations-only
+opening/closing checklist. The saved Operations user is the actor; a unique
+active Staff Payroll identity mapping is recorded if one exists, never guessed.
+One open work session per named staff login, idempotent retries, stale-tab
+protection and optional existing Front Desk handover notes are recorded in the
+database. The opening checklist collapses after saving, while today’s tasks and
+handover remain available. No simultaneous calendar/payroll or financial writes.
+Closing the work session confirms the close and prompts the same named account to explicitly sign out. Automatic logout is avoided because a delayed retry could revoke a newer work session in another tab. The checklist captures the exact session on open and rejects a changed snapshot.
+
+This is **not yet the full end-of-shift cash close**. Cash opening/count,
+Accounting balance/variance verification, role assignment, exception review
+and source/access validation remain separate. Do not turn on this flag in
+production until the operational and cash workflows are verified together, and
+the owner has reviewed the migration, browser and PostgreSQL acceptance.
+Owner notice Seen/Complete is separate and never blocks opening/closing.
+
+## Physical cash observation candidate (held by default)
+
+This is optional **Operations-owned actual physical count evidence**, not an Accounting
+cash drawer reconciliation, cash balance, receipt, tender, payment posting, expense,
+transfer or payroll record. Opening and closing observations use exact PHP cents
+(including zero), the signed-in named Operations work session and canonical Staff &
+Payroll ID, a server timestamp and actual Asia/Manila calendar date. An overnight
+session retains the distinct opening and closing dates; it is not a daily close.
+The count is immutable: a normalized identical request retry returns the same
+receipt, while a changed or second count is held for owner review, not overwritten.
+
+One explicitly approved drawer code can have only one active custodian, even if
+other Front Desk staff open overlapping work sessions. The authorized person
+chooses Claim drawer and count opening cash. The opening claim and observation
+are atomic. Closing records the physical observation; custody is released only
+when that exact operational work session ends. Non-custodian work sessions can
+end normally. The owner-only read view displays named immutable observations
+with `recorded_not_reconciled` status; staff see their own recorded status, not
+historical monetary amounts. No correction, delete, forced release or exception
+shortcut is provided; a changed mapping/configuration or interrupted custody
+requires owner review and a separately designed audited recovery procedure.
+
+**Do not enable** until the owner approves the precise physical drawer, actual
+custodians, confirms that Operations is the sole capture point for this physical
+count (no duplicate entry through Accounting's existing physical close workflow),
+verifies the live canonical active positive numeric Staff ID mappings, and tests
+opening, overlapping sessions, overnight, closing and receipt/reconciliation
+handoff end-to-end using fictional data. The named work session flag must also
+be enabled. The explicit capture-authority configuration is a deployment
+attestation, not technical proof that Accounting is not separately collecting a
+physical close:
+
+- `RECEPTION_PHYSICAL_CASH_ENABLED=false` by default.
+- `RECEPTION_PHYSICAL_CASH_CAPTURE_AUTHORITY` must be explicitly `operations_only`.
+- `RECEPTION_PHYSICAL_CASH_DRAWER_CODE` must be the approved unique drawer code;
+  `RECEPTION_PHYSICAL_CASH_DRAWER_LABEL` must be the owner-approved label.
+- `RECEPTION_PHYSICAL_CASH_USER_IDS` must be the verified allowed positive local
+  Operations user IDs, not names, shared credentials or Staff ID guesses.
+- Do not disable or change drawer/custodian settings during unresolved active
+  custody; close and release the initial custody first. Do not grant broad
+  accounting access as a shortcut.
+
+The existing Accounting reconciliation remains authoritative for expected
+balances, variance, correction authorization and financial postings. This candidate
+never sends or changes those records and adds no cross-app outbox. An audited
+link or review process may be built later to use the single physical count
+without making staff type it twice. The 0024 migration cannot be downgraded
+once either custody or observation history exists. Use forward fixes, retaining
+audit history. Reverify Linux and Mac/Windows isolated legacy training upgrades
+with the default-off capture gate.

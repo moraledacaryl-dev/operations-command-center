@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from app import models
 from app.auth import hash_password
 from app.database import Base, get_db
-from app.integration_models import AccountingRoomBooking
+from app.integration_models import AccountingRoomBooking, ExternalUserIdentity
 from app.main import app
 from app.routers.housekeeping import ITEMS
 
@@ -151,3 +151,387 @@ def test_reports_and_housekeeping_have_distinct_meanings(workspace):
     stale = client.get("/api/reception").json()
     assert stale["bookings"]["stale"] and stale["bookings"]["last_update_at"]
     assert stale["housekeeping"] == changed["housekeeping"]
+
+
+def test_recent_reports_include_accounting_local_bookings(workspace):
+    client, session = workspace
+    sign_in(client, 1)
+    with session() as db:
+        db.add_all([
+            AccountingRoomBooking(booking_id="local", origin="accounting", revision=1, status="confirmed",
+                                  room_ids_json="[]", check_in="2026-11-03", check_out="2026-11-04", reported_at=NOW),
+            AccountingRoomBooking(booking_id="mirror", origin="beds24", revision=1, status="confirmed",
+                                  room_ids_json="[]", check_in="2026-11-02", check_out="2026-11-03", reported_at=NOW),
+            AccountingRoomBooking(booking_id="stale", origin="accounting", revision=1, status="confirmed",
+                                  room_ids_json="[]", check_in="2026-11-03", check_out="2026-11-04", reported_at=NOW - timedelta(days=2)),
+        ])
+        db.commit()
+    result = client.get("/api/reception").json()["bookings"]
+    assert result["arrivals"] == 1
+    assert result["checkouts"] == 1
+    assert not result["stale"]
+    with session() as db:
+        db.query(AccountingRoomBooking).filter_by(booking_id="local").one().status = "cancelled"
+        db.commit()
+    result = client.get("/api/reception").json()["bookings"]
+    assert result["arrivals"] is None
+    assert result["checkouts"] == 1
+
+
+def test_cash_requires_reception_and_explicit_user_scope(workspace, monkeypatch):
+    from app.services import reception_accounting as service
+    client, session = workspace
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="101", status="active"))
+        db.commit()
+    key = "a9b8c7d6e5f4g3h2j1k0m9n8p7q6r5s4"
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_ENABLED", "true")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_USER_IDS", "1,3")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_URL", "https://accounting.example.test/api/integrations/reception/daily-cash")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_KEY", key)
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_TRUSTED_HOSTS", "accounting.example.test")
+    monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    calls = []
+    data = {"business_date": NOW.astimezone(service.PROPERTY_TIMEZONE).date().isoformat(),
+            "currency": "PHP", "opening_ledger": "100.0000", "counted_cash": "120.0000",
+            "variance": "-2.0000", "retrieved_at": NOW.isoformat(), "source_updated_at": NOW.isoformat(), "bank_detail": "private"}
+    monkeypatch.setattr(service, "_fetch", lambda url, credential: calls.append(url) or data)
+    sign_in(client, 3)
+    assert client.get("/api/reception").status_code == 403
+    assert calls == []
+    sign_in(client, 2)
+    assert client.get("/api/reception?employee_id=1").json()["accounting_cash"] is None
+    assert calls == []
+    sign_in(client, 1)
+    response = client.get("/api/reception?employee_id=2")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.json()["accounting_cash"]["counted_cash"] == "120.0000"
+    assert "bank_detail" not in response.text and key not in response.text
+    assert len(calls) == 1
+
+
+def test_future_booking_report_is_held(workspace):
+    client, session = workspace
+    sign_in(client, 1)
+    with session() as db:
+        db.add(AccountingRoomBooking(booking_id="future", origin="beds24", revision=1, status="confirmed", room_ids_json="[]", check_in="2026-11-03", check_out="2026-11-04", reported_at=NOW + timedelta(minutes=1)))
+        db.add(AccountingRoomBooking(booking_id="valid", origin="accounting", revision=1, status="confirmed", room_ids_json="[]", check_in="2026-11-03", check_out="2026-11-04", reported_at=NOW))
+        db.commit()
+    result = client.get("/api/reception").json()["bookings"]
+    assert result["stale"]
+    assert result["last_update_at"] is None
+    assert result["arrivals"] is None
+    assert result["checkouts"] is None
+    with session() as db:
+        db.query(AccountingRoomBooking).filter_by(booking_id="future").one().reported_at = NOW
+        db.commit()
+    result = client.get("/api/reception").json()["bookings"]
+    assert not result["stale"]
+    assert result["arrivals"] == 2
+
+
+def test_work_sessions_named_idempotent_and_isolated(workspace, monkeypatch):
+    from app.routers.reception import work_sessions
+    from app.integration_models import ExternalUserIdentity
+    client, session = workspace
+    headers = {"Origin": ORIGIN}
+    monkeypatch.setattr(work_sessions, "utc_now", lambda: NOW)
+    start = {
+        "expected_employee_id": 1, "request_id": "9af8469e-9bdb-4874-8989-b9b75565fe4a",
+        "previous_session_id": None, "handover_reviewed": True, "priorities_reviewed": True,
+    }
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["work_session"] is None
+    assert client.post("/api/reception/work-session/start", json=start, headers=headers).status_code == 404
+    monkeypatch.setenv("RECEPTION_WORK_SESSIONS_ENABLED", "true")
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll",
+                                    external_user_id="1001", status="active"))
+        db.commit()
+    assert client.get("/api/reception").json()["work_session"] == {"active": None, "last_session_id": None}
+    assert client.post("/api/reception/work-session/start", json={**start, "expected_employee_id": 2}, headers=headers).status_code == 409
+    assert client.post("/api/reception/work-session/start", json={**start, "handover_reviewed": False}, headers=headers).status_code == 422
+    result = client.post("/api/reception/work-session/start", json=start, headers=headers)
+    assert result.status_code == 200, result.text
+    opened = result.json()
+    assert opened["staff_id_linked"] and opened["ended_at"] is None
+    assert client.post("/api/reception/work-session/start", json=start, headers=headers).json() == opened
+    late_request = {**start, "request_id": "142a4c2f-644f-445a-8c1d-02e7be793a62"}
+    assert client.post("/api/reception/work-session/start", json=late_request, headers=headers).status_code == 409
+    end = {"expected_employee_id": 1, "tasks_reviewed": True, "handover_reviewed": True,
+           "handover_note": "Fictional next shift task"}
+    path = f"/api/reception/work-session/{opened['id']}/end"
+    sign_in(client, 2)
+    assert client.get("/api/reception").json()["work_session"]["active"] is None
+    assert client.post(path, json={**end,"expected_employee_id": 2}, headers=headers).status_code == 404
+    sign_in(client, 3)
+    assert client.post("/api/reception/work-session/start", json={**start,"expected_employee_id": 3}, headers=headers).status_code == 403
+    sign_in(client, 1)
+    assert client.post(path, json={**end,"tasks_reviewed": False}, headers=headers).status_code == 422
+    monkeypatch.setattr(work_sessions, "utc_now", lambda: NOW + timedelta(hours=8))
+    closed = client.post(path, json=end, headers=headers)
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["ended_at"] and closed.json()["handover_recorded"]
+    assert client.post(path, json=end, headers=headers).json() == closed.json()
+    assert client.post("/api/reception/work-session/start", json=start, headers=headers).status_code == 409
+    assert client.post("/api/reception/work-session/start", json=late_request, headers=headers).status_code == 409
+    with session() as db:
+        row = db.query(models.ReceptionWorkSession).one()
+        assert row.employee_name == "Alex Reception" and row.staff_source_id == "1001"
+        note = db.query(models.ShiftNote).filter_by(note="Fictional next shift task").one()
+        assert note.submitted_by_id == 1 and note.department_id == 1 and note.id == row.handover_note_id
+    sign_in(client, 2)
+    assert client.get("/api/reception").json()["handover"]["title"] == "Reception handover"
+    sign_in(client, 1)
+    next_start = {**late_request, "previous_session_id": opened["id"]}
+    assert client.post("/api/reception/work-session/start", json=next_start, headers=headers).status_code == 200
+
+
+def test_sqlite_stale_start_is_rejected_after_intervening_open_and_close(workspace, monkeypatch):
+    from app.routers.reception import work_sessions
+    client, session = workspace
+    monkeypatch.setenv("RECEPTION_WORK_SESSIONS_ENABLED", "true")
+    monkeypatch.setattr(work_sessions, "utc_now", lambda: NOW + timedelta(hours=2))
+    sign_in(client, 1)
+    original_latest_id = work_sessions._latest_id
+
+    def simulate_intervening_session(db, user_id):
+        previous = original_latest_id(db, user_id)
+        with session() as other:
+            other.add(models.ReceptionWorkSession(
+                user_id=user_id, employee_name="Alex Reception", department_id=1,
+                start_request_id="intervening-request", started_at=NOW,
+                ended_at=NOW + timedelta(hours=1),
+            ))
+            other.commit()
+        return previous
+
+    monkeypatch.setattr(work_sessions, "_latest_id", simulate_intervening_session)
+    result = client.post("/api/reception/work-session/start", headers={"Origin": ORIGIN}, json={
+        "expected_employee_id": 1, "request_id": "39ce27be-3ea5-49c9-9c20-2041c8c58e69",
+        "previous_session_id": None, "handover_reviewed": True, "priorities_reviewed": True,
+    })
+    assert result.status_code == 409, result.text
+    with session() as db:
+        row = db.query(models.ReceptionWorkSession).one()
+        assert row.start_request_id == "intervening-request" and row.ended_at is not None
+
+
+def test_booking_evidence_requires_unique_active_canonical_staff_link(workspace, monkeypatch):
+    from app.integration_models import ExternalUserIdentity
+    from app.services import reception_booking_source as service
+
+    client, session = workspace
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED", "true")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS", "1,2")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL",
+                       "https://accounting.example.test/api/integrations/reception/booking-source-evidence")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_HOST", "accounting.example.test")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "fictional-unique-evidence-service-key-6672")
+    monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    calls = []
+    def fetch(url, key):
+        calls.append(url)
+        return {"coverage": "partial_mirror_evidence", "complete_manifest_verified": False,
+                "source_heartbeat_at": None, "retrieved_at": NOW.isoformat(),
+                "latest_linked_successful_mirror_at": None, "latest_mapped_error_attempt_at": None}
+    monkeypatch.setattr(service, "_fetch", fetch)
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["booking_source_evidence"] is None
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll",
+                                    external_user_id="00101", status="inactive"))
+        db.commit()
+    assert client.get("/api/reception").json()["booking_source_evidence"] is None
+    with session() as db:
+        row = db.query(ExternalUserIdentity).filter_by(user_id=1).one()
+        row.status = "active"
+        db.commit()
+    assert client.get("/api/reception").json()["booking_source_evidence"] is None
+    with session() as db:
+        row = db.query(ExternalUserIdentity).filter_by(user_id=1).one()
+        row.external_user_id = "101"
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll",
+                                    external_user_id="102", status="active"))
+        db.commit()
+    assert client.get("/api/reception").json()["booking_source_evidence"] is None
+    assert calls == []
+    with session() as db:
+        second = db.query(ExternalUserIdentity).filter_by(external_user_id="102").one()
+        second.status = "inactive"
+        db.commit()
+    result = client.get("/api/reception").json()["booking_source_evidence"]
+    assert result["coverage"] == "partial_mirror_evidence"
+    assert len(calls) == 1 and "staff_source_id" not in result
+    sign_in(client, 2)
+    assert client.get("/api/reception?employee_id=1").json()["booking_source_evidence"] is None
+    assert len(calls) == 1
+
+
+def test_reception_sources_require_current_named_mapping_and_scope(workspace, monkeypatch):
+    from app.integration_models import ExternalUserIdentity
+    from app.services import reception_status as status
+    from test_reception_status import configure, pos_payload, staff_payload
+
+    client, session = workspace
+    configure(monkeypatch, "1,2,3")
+    calls = []
+    def fetch(url, key, header):
+        calls.append(header)
+        if header == "X-POS-Reception-Key":
+            return pos_payload()
+        return staff_payload()
+    monkeypatch.setattr(status, "_fetch", fetch)
+    sign_in(client, 1)
+    first = client.get("/api/reception").json()
+    assert first["pos_summary"] is None and first["staffing"] is None and calls == []
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="101", status="active"))
+        db.commit()
+    result = client.get("/api/reception")
+    assert result.status_code == 200
+    assert result.json()["pos_summary"]["stations"]["kitchen"]["active_orders"] == 1
+    assert result.json()["staffing"]["schedule"]["scheduled_now_count"] == 1
+    assert "EMP-TEST" not in result.text and "salary" not in result.text
+    assert calls == ["X-POS-Reception-Key", "X-Staff-Reception-Key"]
+    with session() as db:
+        db.query(ExternalUserIdentity).filter_by(user_id=1).one().status = "inactive"
+        db.commit()
+    held = client.get("/api/reception").json()
+    assert held["staffing"] is None and held["pos_summary"] is None
+    sign_in(client, 2)
+    held = client.get("/api/reception").json()
+    assert held["staffing"] is None and held["pos_summary"] is None
+    sign_in(client, 3)
+    assert client.get("/api/reception").status_code == 403
+    assert calls == ["X-POS-Reception-Key", "X-Staff-Reception-Key"]
+
+
+def test_drawer_summary_requires_named_reception_and_does_not_forward_private_fields(workspace, monkeypatch):
+    from app.services import reception_accounting as service
+    client, session = workspace
+    key = "a9b8c7d6e5f4g3h2j1k0m9n8p7q6r5s4"
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_DRAWER_SUMMARY_ENABLED", "true")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_DRAWER_SUMMARY_USER_IDS", "1,3")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_DRAWER_SUMMARY_URL", "https://accounting.example.test/api/integrations/reception/daily-drawer-summary")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_TRUSTED_HOSTS", "accounting.example.test")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_CASH_KEY", key)
+    monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    calls = []
+    data = {"business_date": NOW.astimezone(service.PROPERTY_TIMEZONE).date().isoformat(),
+            "currency": "PHP", "opening_ledger": "100.0000", "money_in": "20.0000",
+            "money_out": "5.0000", "transfer_in": "0.0000", "transfer_out": "10.0000",
+            "expected_cash": "105.0000", "reconciliation_status": "missing",
+            "counted_cash": None, "variance": None, "source_updated_at": None,
+            "retrieved_at": NOW.isoformat(), "bank_detail": "private"}
+    monkeypatch.setattr(service, "_fetch", lambda url, credential: calls.append(url) or data)
+    sign_in(client, 3)
+    assert client.get("/api/reception").status_code == 403
+    sign_in(client, 2)
+    assert client.get("/api/reception?employee_id=1").json()["accounting_drawer_summary"] is None
+    assert calls == []
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["accounting_drawer_summary"] is None
+    assert calls == []
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="EMP-NOT-CANONICAL", status="active"))
+        db.commit()
+    assert client.get("/api/reception").json()["accounting_drawer_summary"] is None
+    with session() as db:
+        db.query(ExternalUserIdentity).filter_by(user_id=1).one().status = "inactive"
+        db.commit()
+    assert client.get("/api/reception").json()["accounting_drawer_summary"] is None
+    with session() as db:
+        db.add_all([ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="101", status="active"), ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="102", status="active")])
+        db.commit()
+    assert client.get("/api/reception").json()["accounting_drawer_summary"] is None
+    assert calls == []
+    with session() as db:
+        db.query(ExternalUserIdentity).filter_by(external_user_id="102").one().status = "inactive"
+        db.commit()
+    response = client.get("/api/reception?employee_id=2")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    result = response.json()
+    assert result["accounting_drawer_summary"]["expected_cash"] == "105.0000"
+    assert result["accounting_drawer_summary"]["counted_cash"] is None
+    assert result["accounting_cash"] is None
+    assert "bank_detail" not in response.text and key not in response.text
+    assert len(calls) == 1
+
+
+def test_schedule_scope_canonical_numeric_link_and_partial_fallback(workspace, monkeypatch):
+    from app.integration_models import ExternalUserIdentity
+    from app.services import reception_booking_schedule as service
+    from app.services import reception_booking_source as evidence_service
+
+    client, session = workspace
+    for key, value in {
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_ENABLED": "true",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_USER_IDS": "1,2",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_PROPERTY_ID": "123",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_URL": "https://accounting.example.test/api/integrations/reception/booking-schedule",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_HOST": "accounting.example.test",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY": "fictional-schedule-unique-service-key-8c03",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED": "true",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS": "1,2",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL": "https://accounting.example.test/api/integrations/reception/booking-source-evidence",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_HOST": "accounting.example.test",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY": "fictional-evidence-unique-service-key-3d36",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    monkeypatch.setattr(evidence_service, "utc_now", lambda: NOW)
+    calls = []
+    def schedule_fetch(url, key):
+        calls.append("schedule")
+        return {"coverage": "validated_paginated_scheduled_booking_groups",
+                "business_date": "2026-11-03", "timezone": "Asia/Manila", "property_scope_id": 123,
+                "source_read_started_at": NOW.isoformat(), "source_read_finished_at": NOW.isoformat(),
+                "scheduled_arrival_booking_groups": 2, "scheduled_checkout_booking_groups": 1,
+                "scheduled_overnight_booking_groups": 4, "actual_arrival_booking_groups": None,
+                "actual_checkout_booking_groups": None, "actual_in_house_guest_count": None}
+    def evidence_fetch(url, key):
+        calls.append("partial")
+        return {"coverage": "partial_mirror_evidence", "complete_manifest_verified": False,
+                "source_heartbeat_at": None, "retrieved_at": NOW.isoformat(),
+                "latest_linked_successful_mirror_at": None, "latest_mapped_error_attempt_at": None}
+    monkeypatch.setattr(service, "_fetch", schedule_fetch)
+    monkeypatch.setattr(evidence_service, "_fetch", evidence_fetch)
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["booking_schedule"] is None
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll",
+                                    external_user_id="00101", status="active"))
+        db.commit()
+    blocked = client.get("/api/reception").json()
+    assert blocked["booking_schedule"] is None and blocked["booking_source_evidence"] is None and calls == []
+    with session() as db:
+        db.query(ExternalUserIdentity).filter_by(user_id=1).one().external_user_id = "101"
+        db.commit()
+    valid = client.get("/api/reception").json()
+    assert valid["booking_schedule"]["scheduled_arrival_booking_groups"] == 2
+    assert "property_scope_id" not in valid["booking_schedule"]
+    assert valid["booking_source_evidence"] is None and calls == ["schedule"]
+    monkeypatch.setattr(service, "_fetch", lambda *_: {"coverage": "partial"})
+    fallback = client.get("/api/reception").json()
+    assert fallback["booking_schedule"] is None
+    assert fallback["booking_source_evidence"]["coverage"] == "partial_mirror_evidence" and calls == ["schedule", "partial"]
+    sign_in(client, 2)
+    blocked = client.get("/api/reception?employee_id=1").json()
+    assert blocked["booking_schedule"] is None and blocked["booking_source_evidence"] is None
+    assert calls == ["schedule", "partial"]
+
+
+def test_property_scope_never_displays_unscoped_mirror_counts(monkeypatch):
+    from unittest.mock import Mock
+    from app.routers.reception import booking_updates
+    from datetime import datetime, timezone
+    db = Mock()
+    for flag in ("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED", "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_ENABLED"):
+        monkeypatch.setenv(flag, "true")
+        result = booking_updates(db, datetime.now(timezone.utc))
+        assert result == {"last_update_at": None, "stale": False, "arrivals": None, "checkouts": None, "property_scope_only": True}
+        db.query.assert_not_called()
+        monkeypatch.delenv(flag)
