@@ -1,5 +1,5 @@
 import type { ManagedNotices, NoticeAudience, NoticeInbox } from './owner-notices';
-import type { ReceptionSnapshot } from './reception';
+import type { ReceptionSnapshot, ReceptionWorkSession } from './reception';
 import { workErrorText } from './work-display';
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
@@ -135,6 +135,10 @@ export const api = {
   markOwnerNoticeSeen: (id: number) => request(`/owner-notices/${id}/seen`, { method: 'POST' }),
   completeOwnerNoticeChecklist: (id: number, checked: number[]) => request(`/owner-notices/${id}/complete`, { method: 'POST', body: JSON.stringify({ checked }) }),
   reception: (signal?: AbortSignal) => request<ReceptionSnapshot>("/reception", { signal }),
+  startReceptionWorkSession: (payload: {expected_employee_id:number; request_id:string; previous_session_id:number|null; handover_reviewed:boolean; priorities_reviewed:boolean}) =>
+    request<ReceptionWorkSession>('/reception/work-session/start', { method:'POST', body:JSON.stringify(payload) }),
+  endReceptionWorkSession: (id:number, payload: {expected_employee_id:number; tasks_reviewed:boolean; handover_reviewed:boolean; handover_note:string}) =>
+    request<ReceptionWorkSession>(`/reception/work-session/${id}/end`, { method:'POST', body:JSON.stringify(payload) }),
   stockRequestAccess: (signal?: AbortSignal) => request<{enabled:boolean}>("/stock-requests/access", { signal }),
   stockRequestCatalog: (locationId?:string) => request<{locations:{id:string;name:string;grant_revision:number}[];location_id:string|null;items:{id:string;name:string;unit:string;precision:number}[]}>(`/stock-requests/catalog${locationId?"?location_id="+encodeURIComponent(locationId):""}`),
   stockRequestHistory: () => request<{id:string;reference:string;status:string;location_id:string;location_name:string;note:string;lines:{item_id:string;item_name:string;unit:string;quantity:string}[]}[]>("/stock-requests"),

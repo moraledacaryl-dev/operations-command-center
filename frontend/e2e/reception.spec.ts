@@ -43,6 +43,24 @@ async function fixture(page: Page) {
   }, { staff: user, training });
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/reception/work-session/start') {
+      const payload = route.request().postDataJSON();
+      expect(payload.expected_employee_id).toBe(user.id);
+      expect(payload.handover_reviewed && payload.priorities_reviewed).toBe(true);
+      expect(payload.previous_session_id).toBe(null);
+      const active = {id: 61, started_at: '2026-12-22T00:42:00Z', ended_at:null, staff_id_linked:true, handover_recorded:false};
+      snapshot = { ...snapshot, work_session: {active, last_session_id:61} };
+      return route.fulfill({json:active});
+    }
+    if (path === '/api/reception/work-session/61/end') {
+      const payload = route.request().postDataJSON();
+      expect(payload.expected_employee_id).toBe(user.id);
+      expect(payload.tasks_reviewed && payload.handover_reviewed).toBe(true);
+      expect(payload.handover_note).toBe('Fictional handover');
+      const closed = {...snapshot.work_session!.active!, ended_at:'2026-12-22T08:42:00Z', handover_recorded:true};
+      snapshot = {...snapshot,work_session:{active:null,last_session_id:61}};
+      return route.fulfill({json:closed});
+    }
     if (path === '/api/reception') return route.fulfill({
       status: denied ? 403 : outage ? 503 : 200,
       json: denied || outage ? { detail: 'Unavailable' } : snapshot,
@@ -79,6 +97,7 @@ async function fixture(page: Page) {
     return route.fulfill({ json: { departments: user.departments, items: [], has_more: false, unread_count: 0 } });
   });
   return {
+    enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
     loseInventory: () => { inventoryOutage = true; },
     deny: () => { denied = true; },
@@ -269,4 +288,28 @@ test('restricted cash shows only fresh data and clears on unavailable or failure
   await page.getByRole('button', { name: 'Refresh Operations' }).click();
   await expect(page.getByRole('heading', { name: 'Reception data is unavailable' })).toBeVisible();
   await expect(page.getByText('PHP 100.00')).toHaveCount(0);
+});
+
+
+test('named work session records opening then closes and signs out, without confirming cash', async ({page}) => {
+  const data = await fixture(page);
+  data.enableShift();
+  data.allowLogout();
+  await page.goto('/reception');
+  await page.getByRole('button', {name:'Start Shift'}).click();
+  const confirmOpening = page.getByRole('button', {name:'Confirm opening'});
+  await expect(confirmOpening).toBeDisabled();
+  await page.getByRole('checkbox', {name:'Reviewed the prior handover'}).check();
+  await page.getByRole('checkbox', {name:'Reviewed today’s arrivals and priorities'}).check();
+  await expect(page.getByText(/does not clock payroll or confirm Accounting cash/)).toBeVisible();
+  await confirmOpening.click();
+  await expect(page.getByText('✓ Operations opened')).toBeVisible();
+  await expect(page.getByRole('button', {name:'Start Shift'})).toHaveCount(0);
+  await page.getByRole('button', {name:'End Shift'}).click();
+  await page.getByRole('checkbox', {name:'Reviewed today’s tasks'}).check();
+  await page.getByRole('checkbox', {name:'Reviewed the handover for the next staff member'}).check();
+  await page.getByLabel('Handover note (optional)').fill('Fictional handover');
+  await page.getByRole('button', {name:'Close work session and sign out'}).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(data.logoutCalls()).toBe(1);
 });

@@ -12,6 +12,7 @@ from ..database import get_db
 from ..integration_models import AccountingRoomBooking
 from ..services.accounting_room_workflow import ACTIVE
 from ..services.reception_accounting import cash_snapshot
+from ..services import reception_work_sessions as work_sessions
 from .api import require_user
 from .delivery_receiver_grants import current_receiver
 from .housekeeping import _frontdesk, list_turnovers
@@ -94,8 +95,21 @@ def reception(user: models.User = Depends(require_user), db: Session = Depends(g
         "front_desk_id": front_desk_id,
         "bookings": booking_updates(db, now),
         "accounting_cash": cash_snapshot(user.id),
+        "work_session": work_sessions.snapshot(db, user),
         "housekeeping": housekeeping if turnover_rows else None,
         "tasks": [{"id": task.id, "title": task.title} for task in tasks],
         "handover": {"title": handover.title, "created_at": handover.created_at} if handover else None,
         "can_receive": can_receive,
     }
+
+
+@router.post("/reception/work-session/start")
+def start_work_session(payload: work_sessions.StartSession, user: models.User = Depends(require_user),
+                       db: Session = Depends(get_db)):
+    return work_sessions.start(db, user, payload)
+
+
+@router.post("/reception/work-session/{session_id}/end")
+def end_work_session(session_id: int, payload: work_sessions.EndSession,
+                     user: models.User = Depends(require_user), db: Session = Depends(get_db)):
+    return work_sessions.end(db, user, session_id, payload)

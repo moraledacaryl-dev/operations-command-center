@@ -225,3 +225,60 @@ def test_future_booking_report_is_held(workspace):
     result = client.get("/api/reception").json()["bookings"]
     assert not result["stale"]
     assert result["arrivals"] == 2
+
+
+def test_work_sessions_named_idempotent_and_isolated(workspace, monkeypatch):
+    from app.routers.reception import work_sessions
+    from app.integration_models import ExternalUserIdentity
+    client, session = workspace
+    headers = {"Origin": ORIGIN}
+    monkeypatch.setattr(work_sessions, "utc_now", lambda: NOW)
+    start = {
+        "expected_employee_id": 1, "request_id": "9af8469e-9bdb-4874-8989-b9b75565fe4a",
+        "previous_session_id": None, "handover_reviewed": True, "priorities_reviewed": True,
+    }
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["work_session"] is None
+    assert client.post("/api/reception/work-session/start", json=start, headers=headers).status_code == 404
+    monkeypatch.setenv("RECEPTION_WORK_SESSIONS_ENABLED", "true")
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll",
+                                    external_user_id="EMP-FICTION", status="active"))
+        db.commit()
+    assert client.get("/api/reception").json()["work_session"] == {"active": None, "last_session_id": None}
+    assert client.post("/api/reception/work-session/start", json={**start, "expected_employee_id": 2}, headers=headers).status_code == 409
+    assert client.post("/api/reception/work-session/start", json={**start, "handover_reviewed": False}, headers=headers).status_code == 422
+    result = client.post("/api/reception/work-session/start", json=start, headers=headers)
+    assert result.status_code == 200, result.text
+    opened = result.json()
+    assert opened["staff_id_linked"] and opened["ended_at"] is None
+    assert client.post("/api/reception/work-session/start", json=start, headers=headers).json() == opened
+    late_request = {**start, "request_id": "142a4c2f-644f-445a-8c1d-02e7be793a62"}
+    assert client.post("/api/reception/work-session/start", json=late_request, headers=headers).status_code == 409
+    end = {"expected_employee_id": 1, "tasks_reviewed": True, "handover_reviewed": True,
+           "handover_note": "Fictional next shift task"}
+    path = f"/api/reception/work-session/{opened['id']}/end"
+    sign_in(client, 2)
+    assert client.get("/api/reception").json()["work_session"]["active"] is None
+    assert client.post(path, json={**end,"expected_employee_id": 2}, headers=headers).status_code == 404
+    sign_in(client, 3)
+    assert client.post("/api/reception/work-session/start", json={**start,"expected_employee_id": 3}, headers=headers).status_code == 403
+    sign_in(client, 1)
+    assert client.post(path, json={**end,"tasks_reviewed": False}, headers=headers).status_code == 422
+    monkeypatch.setattr(work_sessions, "utc_now", lambda: NOW + timedelta(hours=8))
+    closed = client.post(path, json=end, headers=headers)
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["ended_at"] and closed.json()["handover_recorded"]
+    assert client.post(path, json=end, headers=headers).json() == closed.json()
+    assert client.post("/api/reception/work-session/start", json=start, headers=headers).status_code == 409
+    assert client.post("/api/reception/work-session/start", json=late_request, headers=headers).status_code == 409
+    with session() as db:
+        row = db.query(models.ReceptionWorkSession).one()
+        assert row.employee_name == "Alex Reception" and row.staff_source_id == "EMP-FICTION"
+        note = db.query(models.ShiftNote).filter_by(note="Fictional next shift task").one()
+        assert note.submitted_by_id == 1 and note.department_id == 1 and note.id == row.handover_note_id
+    sign_in(client, 2)
+    assert client.get("/api/reception").json()["handover"]["title"] == "Reception handover"
+    sign_in(client, 1)
+    next_start = {**late_request, "previous_session_id": opened["id"]}
+    assert client.post("/api/reception/work-session/start", json=next_start, headers=headers).status_code == 200

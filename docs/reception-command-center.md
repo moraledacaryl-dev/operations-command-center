@@ -49,3 +49,22 @@ Accounting server configuration: `ACCOUNTING_RECEPTION_CASH_ENABLED`, `ACCOUNTIN
 Operations checks Front Desk access and the explicit user list before making a bounded, no-redirect request. It validates the business date, amounts, currency and recent retrieval timestamp, drops extra fields, and sends a private no-store response. The panel labels the reconciliation and fetch time; it hides the figures after two minutes, on an invalid response or on failure. Cash and online collections remain unavailable. This path does not write to Accounting or Beds24.
 
 Before enabling, use the protected review and release process to verify the cash drawer mapping, date and currency semantics, named-user access, HTTPS/network isolation, secret storage and rotation, and outage behavior with fictional data. Confirm agreement between the two services and review the endpoint exposure. Keep both flags off until those checks pass; turn them off to roll back the view. The shortcut flag is independent and grants no access.
+
+
+### Named Operations work-session candidate (default off)
+
+`RECEPTION_WORK_SESSIONS_ENABLED=true` enables a new, explicitly Operations-only
+opening/closing checklist. The saved Operations user is the actor; a unique
+active Staff Payroll identity mapping is recorded if one exists, never guessed.
+One open work session per named staff login, idempotent retries, stale-tab
+protection and optional existing Front Desk handover notes are recorded in the
+database. The opening checklist collapses after saving, while today’s tasks and
+handover remain available. No simultaneous calendar/payroll or financial writes.
+Closing the work session can sign out the same named account after success.
+
+This is **not yet the full end-of-shift cash close**. Cash opening/count,
+Accounting balance/variance verification, role assignment, exception review
+and source/access validation remain separate. Do not turn on this flag in
+production until the operational and cash workflows are verified together, and
+the owner has reviewed the migration, browser and PostgreSQL acceptance.
+Owner notice Seen/Complete is separate and never blocks opening/closing.

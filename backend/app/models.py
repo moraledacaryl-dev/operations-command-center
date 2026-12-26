@@ -501,3 +501,24 @@ class RoomUsageRevision(Base, TimestampMixin):
     approved_by_name = Column(String(180), nullable=True)
     approved_by_role = Column(String(40), nullable=True)
     inventory_record_id = Column(String(36), nullable=True)
+
+
+class ReceptionWorkSession(Base):
+    """Named Operations work session; not a payroll clock or Accounting close."""
+    __tablename__ = "reception_work_sessions"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    employee_name = Column(String(120), nullable=False)
+    staff_source_id = Column(String(160), nullable=True)
+    department_id = Column(Integer, ForeignKey("departments.id"), nullable=False)
+    start_request_id = Column(String(36), nullable=False)
+    started_at = Column(DateTime, nullable=False)
+    ended_at = Column(DateTime, nullable=True)
+    handover_note_id = Column(Integer, ForeignKey("shift_notes.id"), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "start_request_id", name="uq_reception_start_request"),
+        CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="ck_reception_session_times"),
+        Index("uq_reception_open_user", "user_id", unique=True,
+              sqlite_where=ended_at.is_(None), postgresql_where=ended_at.is_(None)),
+    )
