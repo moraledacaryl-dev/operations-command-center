@@ -8,7 +8,8 @@ const user = {
   capabilities: {},
 };
 
-async function fixture(page: Page) {
+async function fixture(page: Page, owner = false) {
+  const identity = owner ? {...user,role:"owner",name:"Fictional Owner"} : user;
   let denied = false;
   let outage = false;
   let inventoryOutage = false;
@@ -16,6 +17,7 @@ async function fixture(page: Page) {
   let logoutCalls = 0;
   let seen = false;
   let completed = false;
+  let physicalCashRequests = 0;
   const notice = {
     id: 9, title: 'Check the welcome area', message: 'Review the front desk checklist before arrivals.',
     status: 'Active', expires_at: '2099-12-22T16:00:00Z', urgent: true, due_on: null,
@@ -23,7 +25,8 @@ async function fixture(page: Page) {
     video_url: 'https://example.test/video',
   };
   let snapshot: ReceptionSnapshot = {
-    employee: { id: user.id, name: user.name, role: user.role },
+    employee: { id: identity.id, name: identity.name, role: identity.role },
+    physical_cash_review_available: owner,
     read_at: '2026-12-22T00:42:00Z',
     front_desk_id: 5,
     bookings: { last_update_at: '2026-12-22T00:31:00Z', stale: false, arrivals: 4, checkouts: 3 },
@@ -40,9 +43,24 @@ async function fixture(page: Page) {
       localStorage.setItem('cc_department_id', '5');
       localStorage.setItem(`ho-ops-structured-course-v2:${staff.id}`, JSON.stringify(training));
     }
-  }, { staff: user, training });
+  }, { staff: identity, training });
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/reception/cash-observations/review') {
+      expect(owner).toBe(true);
+      return route.fulfill({json:{items:[{id:91,kind:'opening',status:'recorded_not_reconciled',recorded_at:'2026-12-22T00:42:00Z',property_day:'2026-12-22',amount_php:'120.01',currency:'PHP',session_id:61,drawer_code:'FICTIONAL',drawer_label:'Fictional drawer',employee_name:'Fictional Reception',operations_user_id:8,staff_source_id:'1008',custody_released_at:null}],next_before_id:null}});
+    }
+    if (path === '/api/reception/work-session/61/cash-observations') {
+      const payload = route.request().postDataJSON();
+      expect(payload.expected_employee_id).toBe(user.id);
+      expect(payload.amount_php).toBe(payload.kind === 'opening' ? '0.00' : '120.01');
+      expect(payload.request_id).toMatch(/^[0-9a-f-]{36}$/);
+      physicalCashRequests++;
+      const record = {id: 90 + physicalCashRequests, kind: payload.kind, status: 'recorded_not_reconciled' as const,
+        recorded_at: '2026-12-22T00:42:00Z', property_day: '2026-12-22'};
+      snapshot = {...snapshot, physical_cash: {...snapshot.physical_cash!, [payload.kind]: record}};
+      return route.fulfill({json:record});
+    }
     if (path === '/api/reception/work-session/start') {
       const payload = route.request().postDataJSON();
       expect(payload.expected_employee_id).toBe(user.id);
@@ -83,7 +101,7 @@ async function fixture(page: Page) {
       return route.fulfill({ status: logoutFails ? 503 : 200, json: { ok: !logoutFails } });
     }
     if (path === '/api/training-transfer/profile') return route.fulfill({ status: 404, json: {} });
-    if (path === '/api/auth/me') return route.fulfill({ json: user });
+    if (path === '/api/auth/me') return route.fulfill({ json: identity });
     if (path === '/api/expected-deliveries') return route.fulfill({
       status: inventoryOutage ? 503 : 200,
       json: inventoryOutage ? { detail: 'Unavailable' } : [{ id: 'fictional-parcel' }],
@@ -97,12 +115,24 @@ async function fixture(page: Page) {
     return route.fulfill({ json: { departments: user.departments, items: [], has_more: false, unread_count: 0 } });
   });
   return {
+    enablePhysicalCash: () => {
+      snapshot = {...snapshot, work_session:{active:{id:61,started_at:'2026-12-22T00:42:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:61},
+        physical_cash:{session_id:61, drawer_label:'Fictional drawer', available:true, opening:null, closing:null}};
+    },
+    replacePhysicalSession: () => {
+      snapshot = {...snapshot, work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62},
+        physical_cash:{session_id:62,drawer_label:'Fictional drawer',available:true,opening:null,closing:null}};
+    },
+    physicalCashRequests: () => physicalCashRequests,
+    revokeOwnerReview: () => { snapshot = {...snapshot,employee:{...snapshot.employee,role:'staff'},physical_cash_review_available:false}; },
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     replaceShift: () => { snapshot = {...snapshot,work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62}}; },
+    setSchedule: (schedule: ReceptionSnapshot["booking_schedule"]) => { snapshot = { ...snapshot, booking_schedule: schedule }; },
     setBookingEvidence: (evidence: ReceptionSnapshot["booking_source_evidence"]) => { snapshot = { ...snapshot, booking_source_evidence: evidence }; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
     setSources: (pos: ReceptionSnapshot['pos_summary'], staffing: ReceptionSnapshot['staffing']) => { snapshot = {...snapshot, pos_summary: pos, staffing}; },
     setDrawerSummary: (summary: ReceptionSnapshot["accounting_drawer_summary"]) => { snapshot = { ...snapshot, accounting_drawer_summary: summary }; },
+    setPendingBreakfast: (pending: ReceptionSnapshot['pending_breakfast']) => { snapshot = {...snapshot, pending_breakfast: pending}; },
     loseInventory: () => { inventoryOutage = true; },
     deny: () => { denied = true; },
     fail: () => { outage = true; },
@@ -203,7 +233,7 @@ test('sign-out prevents overlapping requests and can retry after an outage', asy
   expect(data.logoutCalls()).toBe(1);
   data.allowLogout();
   await button.click();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?next=%2Freception$/);
   expect(data.logoutCalls()).toBe(2);
   expect(await page.evaluate(() => localStorage.getItem('cc_user'))).toBeNull();
 });
@@ -258,10 +288,10 @@ test('panel shortcuts follow verified configuration', async ({ page }) => {
 test('Accounting booking figures are explicitly partial reports', async ({ page }) => {
   await fixture(page);
   await page.goto('/reception');
-  await expect(page.getByText('Recent Accounting reports for today · not a full schedule')).toBeVisible();
+  await expect(page.getByText('Partial Accounting reports · not a full schedule')).toBeVisible();
   await expect(page.getByText('Reported arrivals')).toBeVisible();
   await expect(page.getByText('Reported checkouts')).toBeVisible();
-  await expect(page.getByText(/Last Accounting report received/)).toBeVisible();
+  await expect(page.getByText(/Last report/)).toBeVisible();
 });
 
 test('restricted cash shows only fresh data and clears on unavailable or failure', async ({ page }) => {
@@ -317,7 +347,7 @@ test('named work session records opening then closes with explicit signout, with
   await expect(page.getByText('Work session closed. Sign out before leaving.')).toBeVisible();
   expect(data.logoutCalls()).toBe(0);
   await page.getByRole('button', {name:'Sign out',exact:true}).click();
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?next=%2Freception$/);
   expect(data.logoutCalls()).toBe(1);
 });
 
@@ -359,6 +389,7 @@ test('booking source evidence is partial and never a complete booking or guest m
   await expect(page.getByText(/Full schedule and live source status unverified/)).toBeVisible();
   await expect(page.getByText('In-house guests', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1536);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(864);
   data.setBookingEvidence(null);
   await page.getByRole('button', { name: 'Refresh Operations' }).click();
   await expect(page.getByText(/Last linked booking sync:/)).toHaveCount(0);
@@ -457,8 +488,12 @@ test('drawer summary shows current drawer movements and never implies sales, onl
 test('fully populated named Reception dashboard fits both workstation scales without clipping', async ({page}) => {
   const data = await fixture(page);
   await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
-  data.enableShift();
-  data.replaceShift();
+  data.enablePhysicalCash();
+  data.setSchedule({coverage:'validated_paginated_scheduled_booking_groups',business_date:'2026-12-22',timezone:'Asia/Manila',source_read_started_at:'2026-12-22T00:41:58Z',source_read_finished_at:'2026-12-22T00:41:59Z',fetched_at:'2026-12-22T00:41:59Z',scheduled_arrival_booking_groups:8,scheduled_checkout_booking_groups:3,scheduled_overnight_booking_groups:10,actual_arrival_booking_groups:null,actual_checkout_booking_groups:null,actual_in_house_guest_count:null});
+  data.setPendingBreakfast({business_date:'2026-12-22',observed_at:'2026-12-22T00:41:59Z',scope:'eligible_unreserved_planned_slots_only',days:[
+    {state:'available',service_date:'2026-12-22',pending_planned_slots:3,drink_choices:{brewed_coffee:1,sikwate:2}},
+    {state:'available',service_date:'2026-12-23',pending_planned_slots:0,drink_choices:{brewed_coffee:0,sikwate:0}},
+  ]});
   data.setBookingEvidence({
     coverage:'partial_mirror_evidence', complete_manifest_verified:false, source_heartbeat_at:null,
     latest_linked_successful_mirror_at:'2026-12-22T00:31:00Z', latest_mapped_error_attempt_at:'2026-12-22T00:35:00Z',
@@ -466,8 +501,8 @@ test('fully populated named Reception dashboard fits both workstation scales wit
   });
   data.setDrawerSummary({
     business_date:'2026-12-22', currency:'PHP', opening_ledger:'100000.0000', money_in:'20000.0000', money_out:'5000.0000',
-    transfer_in:'3000.0000', transfer_out:'8000.0000', expected_cash:'110000.0000', reconciliation_status:'closed',
-    counted_cash:'109000.0000', variance:'-1000.0000', source_updated_at:'2026-12-22T00:41:00Z',
+    transfer_in:'3000.0000', transfer_out:'8000.0000', expected_cash:'110000.0000', reconciliation_status:'missing',
+    counted_cash:null, variance:null, source_updated_at:null,
     fetched_at:'2026-12-22T00:41:59Z', retrieved_at:'2026-12-22T00:41:59Z',
   });
   const station = {active_lines:15,active_orders:8,line_statuses:{queued:5,acknowledged:2,in_progress:3,ready:5}};
@@ -483,9 +518,11 @@ test('fully populated named Reception dashboard fits both workstation scales wit
   });
   await page.setViewportSize({width:1920,height:1080});
   await page.goto('/reception');
-  await expect(page.getByText('✓ Operations opened')).toBeVisible();
+  await expect(page.getByText('Opening cash count pending')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Claim drawer and count opening cash'})).toBeVisible();
   await expect(page.getByRole('button',{name:'View department tickets'})).toBeVisible();
-  await expect(page.getByText(/Last linked booking sync:/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'View breakfast choices'})).toBeVisible();
+  await expect(page.getByText('Beds24 scheduled booking groups today')).toBeVisible();
   await expect(page.getByRole('button',{name:'View published schedule'})).toBeVisible();
   for (const [width,height] of [[1920,1080],[1536,864]]) {
     await page.setViewportSize({width,height});
@@ -504,4 +541,155 @@ test('fully populated named Reception dashboard fits both workstation scales wit
     }
     if (process.env.RECEPTION_SCREENSHOTS) await page.screenshot({path:`${process.env.RECEPTION_SCREENSHOTS}/reception-all-${width}.png`});
   }
+  data.setSchedule(null);
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByText(/Last linked booking sync:/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(864);
+  const fallbackCard = page.locator('section').filter({has:page.getByRole('heading',{name:'Rooms & Guests',exact:true})});
+  expect(await fallbackCard.evaluate(s=>s.scrollHeight-s.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+
+test('pending breakfast choices fit desktop and do not imply guest allowance or served status', async ({page}) => {
+  const data=await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const pending: NonNullable<ReceptionSnapshot['pending_breakfast']> = {
+    business_date:'2026-12-22',observed_at:'2026-12-22T00:41:59Z',
+    scope:'eligible_unreserved_planned_slots_only',
+    days:[
+      {state:'available',service_date:'2026-12-22',pending_planned_slots:3,drink_choices:{brewed_coffee:1,sikwate:2}},
+      {state:'available',service_date:'2026-12-23',pending_planned_slots:0,drink_choices:{brewed_coffee:0,sikwate:0}},
+    ],
+  };
+  data.setPendingBreakfast(pending);
+  const station = {active_lines: 1,active_orders: 1,line_statuses:{queued:1,acknowledged:0,in_progress:0,ready:0}};
+  data.setSources({business_date:'2026-12-22',observed_at:'2026-12-22T00:41:59Z',
+    stations:{kitchen:station,cafe:station,bar:station,unclassified:station},breakfast_drinks:{state:'disabled'}},
+    {business_date:'2026-12-22',observed_at:'2026-12-22T00:41:59Z',
+      schedule:{state:'published',scheduled_now_count:1,shifts_today:[{display_name:'Fictional Staff',department:'Kitchen',position:'Cook',scheduled_start:'2026-12-22T00:00:00Z',scheduled_end:'2026-12-22T08:00:00Z',scheduled_now:true}]},
+      attendance:{state:'unverified',recorded_people:null,physical_presence_verified:false,records:null}});
+  await page.setViewportSize({width:1920,height:1080});
+  await page.goto('/reception');
+  const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Breakfast',exact:true})});
+  await expect(card.getByText('3 pending', {exact:true})).toBeVisible();
+  await expect(card.getByText('0 pending', {exact:true})).toBeVisible();
+  await expect(card.getByText(/Guest allowance and service status are unavailable/)).toBeVisible();
+  for(const [width,height] of [[1920,1080],[1536,864]]){
+    await page.setViewportSize({width,height});
+    const size=await page.evaluate(()=>({width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight}));
+    expect(size.width).toBeLessThanOrEqual(width);
+    expect(size.height).toBeLessThanOrEqual(height);
+  }
+  await card.getByRole('button',{name:'View breakfast choices'}).click();
+  await expect(page.getByText('Brewed coffee: 1 · Sikwate: 2')).toBeVisible();
+  await expect(page.getByText(/It does not mean no guests or no breakfasts/)).toBeVisible();
+  await page.getByRole('button',{name:'Close details',exact:true}).click();
+  data.setPendingBreakfast({...pending,days:[{state:'unavailable',service_date:'2026-12-22'},pending.days[1]]});
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(card.getByText('3 pending')).toHaveCount(0);
+  await expect(card.getByText('0 pending',{exact:true})).toBeVisible();
+  data.setPendingBreakfast({...pending,observed_at:'2026-12-22T00:38:00Z'});
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(card.getByRole('button',{name:'View breakfast choices'})).toHaveCount(0);
+  await expect(card.getByText('0 pending')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'View department tickets'})).toBeVisible();
+});
+
+
+test('scheduled booking groups fit desktop and fall back to explicitly partial reports', async ({ page }) => {
+  const data = await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const schedule: NonNullable<ReceptionSnapshot['booking_schedule']> = {
+    coverage: 'validated_paginated_scheduled_booking_groups', business_date: '2026-12-22', timezone: 'Asia/Manila',
+    source_read_started_at: '2026-12-22T00:41:58Z', source_read_finished_at: '2026-12-22T00:41:59Z',
+    fetched_at: '2026-12-22T00:41:59Z', scheduled_arrival_booking_groups: 8,
+    scheduled_checkout_booking_groups: 0, scheduled_overnight_booking_groups: 10,
+    actual_arrival_booking_groups: null, actual_checkout_booking_groups: null, actual_in_house_guest_count: null,
+  };
+  const evidence: NonNullable<ReceptionSnapshot['booking_source_evidence']> = {
+    coverage: 'partial_mirror_evidence', complete_manifest_verified: false, source_heartbeat_at: null,
+    latest_linked_successful_mirror_at: '2026-12-22T00:31:00Z',
+    latest_mapped_error_attempt_at: '2026-12-22T00:35:00Z', fetched_at: '2026-12-22T00:41:59Z',
+  };
+  data.setSchedule(schedule);
+  data.setBookingEvidence(evidence);
+  data.setCash({business_date: '2026-12-22', currency: 'PHP', opening_ledger: '100.00', counted_cash: '120.00',
+    variance: '20.00', fetched_at: '2026-12-22T00:41:59Z'});
+  data.enableShift();
+  await page.setViewportSize({ width: 1536, height: 864 });
+  await page.goto('/reception');
+  await expect(page.getByText('Beds24 scheduled booking groups today')).toBeVisible();
+  await expect(page.getByText('Scheduled arrivals', {exact:true})).toBeVisible();
+  await expect(page.getByText('Overnight groups', {exact:true})).toBeVisible();
+  await expect(page.getByText('Actual checkouts and in-house guests unverified.', {exact:false})).toBeVisible();
+  await expect(page.getByText('Reported arrivals', {exact:true})).toHaveCount(0);
+  await expect(page.getByText(/Last linked booking sync:/)).toHaveCount(0);
+  const fit = () => page.evaluate(() => ({width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight}));
+  expect(await fit()).toEqual({width:1536,height:864});
+  data.setSchedule({...schedule, business_date:'2026-12-21'});
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByText('Partial Accounting reports · not a full schedule')).toBeVisible();
+  await expect(page.getByText(/Last linked booking sync:/)).toBeVisible();
+  await expect(page.getByText('Overnight groups',{exact:true})).toHaveCount(0);
+  expect(await fit()).toEqual({width:1536,height:864});
+  data.setSchedule({...schedule, source_read_finished_at:'2026-12-22T00:38:00Z'});
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByText('Reported arrivals',{exact:true})).toBeVisible();
+  data.setSchedule(schedule);
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByText('Scheduled arrivals',{exact:true})).toBeVisible();
+});
+
+test('physical counts use exact session and never claim Accounting reconciliation', async ({page}) => {
+  const data = await fixture(page);
+  data.enablePhysicalCash();
+  await page.setViewportSize({width:1536,height:864});
+  await page.goto('/reception');
+  await page.getByRole('button',{name:'Claim drawer and count opening cash'}).click();
+  await page.getByLabel('Actual cash counted (PHP)').fill('0.00');
+  await expect(page.getByText(/Do not enter this count again in Accounting/)).toBeVisible();
+  await page.getByRole('button',{name:'Record actual count'}).click();
+  await expect(page.getByText(/Opening recorded · Closing not recorded/)).toBeVisible();
+  await page.getByRole('button',{name:'End Shift'}).click();
+  await page.getByRole('checkbox',{name:'Reviewed today’s tasks'}).check();
+  await page.getByRole('checkbox',{name:'Reviewed the handover for the next staff member'}).check();
+  await expect(page.getByRole('button',{name:'Confirm closing'})).toBeDisabled();
+  await page.getByRole('button',{name:'Go to closing cash'}).click();
+  await page.getByRole('button',{name:'Record closing cash'}).click();
+  await page.getByLabel('Actual cash counted (PHP)').fill('120.01');
+  await page.getByRole('button',{name:'Record actual count'}).click();
+  await expect(page.getByText(/Opening recorded · Closing recorded/)).toBeVisible();
+  await expect(page.getByText('Actual cash only. Not reconciled in Accounting.')).toBeVisible();
+  await expect(page.getByText('120.01',{exact:true})).toHaveCount(0);
+  expect(data.physicalCashRequests()).toBe(2);
+  const size = await page.evaluate(() => ({width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight}));
+  expect(size.width).toBeLessThanOrEqual(1536);
+  expect(size.height).toBeLessThanOrEqual(864);
+});
+
+test('stale physical count drawer cannot record into a replacement session', async ({page}) => {
+  const data = await fixture(page);
+  data.enablePhysicalCash();
+  await page.goto('/reception');
+  await page.getByRole('button',{name:'Claim drawer and count opening cash'}).click();
+  await page.getByLabel('Actual cash counted (PHP)').fill('0.00');
+  data.replacePhysicalSession();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('dialog',{name:'Opening cash count'})).toHaveCount(0);
+  expect(data.physicalCashRequests()).toBe(0);
+});
+
+
+test('owner alone reviews named physical cash observations and loses view on access change', async ({page}) => {
+  const data = await fixture(page, true);
+  await page.goto('/reception');
+  await page.getByRole('button',{name:'Review physical counts'}).click();
+  const review = page.getByRole('dialog',{name:'Owner physical cash review'});
+  await expect(review.getByText('Opening · PHP 120.01')).toBeVisible();
+  await expect(review.getByText('Fictional Reception · Staff ID 1008')).toBeVisible();
+  await expect(review.getByText(/Recorded, not reconciled/)).toBeVisible();
+  data.revokeOwnerReview();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(review).toHaveCount(0);
+  await expect(page.getByText('Opening · PHP 120.01')).toHaveCount(0);
 });

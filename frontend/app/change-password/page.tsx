@@ -1,12 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { clearStoredUser } from '@/lib/session';
+import { loginPath, receptionReturn } from '@/lib/auth-return';
 
 export default function FirstPasswordPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const next = receptionReturn(searchParams.get('next'));
   const [temporary, setTemporary] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -23,7 +26,7 @@ export default function FirstPasswordPage() {
     try {
       await api.changePassword(temporary, password);
       clearStoredUser();
-      router.replace('/login?password=changed');
+      router.replace(loginPath(next, true));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not change your password. Please try again.');
     } finally { setBusy(false); }
@@ -35,7 +38,7 @@ export default function FirstPasswordPage() {
     try {
       await api.logout();
       clearStoredUser();
-      router.replace('/login');
+      router.replace(loginPath(next));
     } catch {
       setError('Could not sign out. Check your connection and try again.');
     } finally { setSigningOut(false); }

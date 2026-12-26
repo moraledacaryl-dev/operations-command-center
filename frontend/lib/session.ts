@@ -1,4 +1,4 @@
-import { Entity } from './api';
+import type { Entity } from './api';
 
 const USER_KEY = 'cc_user';
 const DEPT_KEY = 'cc_department_id';
@@ -47,8 +47,17 @@ export function setCurrentDepartmentId(id: number) {
 }
 
 export function landingPathForUser(user: Entity): string {
-  const departments = user.departments || [];
-  if (['owner', 'admin', 'manager'].includes(user.role)) return '/';
-  if (departments.length) return `/departments?dept=${departments[0].id}`;
+  const departments = Array.isArray(user.departments) ? user.departments : [];
+  if (['owner', 'admin', 'manager'].includes(String(user.role).toLowerCase())) return '/';
+  const primary = departments.find((department: Entity) => Number(department.id) === Number(user.primary_department_id))
+    || departments.find((department: Entity) => department.is_primary === true)
+    || departments[0];
+  if (primary?.name === 'Front Desk' && canOpenReception(user)) return '/reception';
+  if (primary) return `/departments?dept=${primary.id}`;
   return '/';
+}
+
+export function canOpenReception(user: Entity): boolean {
+  return ['owner', 'admin', 'manager'].includes(String(user.role).toLowerCase()) ||
+    (Array.isArray(user.departments) && user.departments.some((department: Entity) => department.name === 'Front Desk'));
 }

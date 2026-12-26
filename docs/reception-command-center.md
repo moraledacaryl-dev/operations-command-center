@@ -68,3 +68,54 @@ and source/access validation remain separate. Do not turn on this flag in
 production until the operational and cash workflows are verified together, and
 the owner has reviewed the migration, browser and PostgreSQL acceptance.
 Owner notice Seen/Complete is separate and never blocks opening/closing.
+
+## Physical cash observation candidate (held by default)
+
+This is optional **Operations-owned actual physical count evidence**, not an Accounting
+cash drawer reconciliation, cash balance, receipt, tender, payment posting, expense,
+transfer or payroll record. Opening and closing observations use exact PHP cents
+(including zero), the signed-in named Operations work session and canonical Staff &
+Payroll ID, a server timestamp and actual Asia/Manila calendar date. An overnight
+session retains the distinct opening and closing dates; it is not a daily close.
+The count is immutable: a normalized identical request retry returns the same
+receipt, while a changed or second count is held for owner review, not overwritten.
+
+One explicitly approved drawer code can have only one active custodian, even if
+other Front Desk staff open overlapping work sessions. The authorized person
+chooses Claim drawer and count opening cash. The opening claim and observation
+are atomic. Closing records the physical observation; custody is released only
+when that exact operational work session ends. Non-custodian work sessions can
+end normally. The owner-only read view displays named immutable observations
+with `recorded_not_reconciled` status; staff see their own recorded status, not
+historical monetary amounts. No correction, delete, forced release or exception
+shortcut is provided; a changed mapping/configuration or interrupted custody
+requires owner review and a separately designed audited recovery procedure.
+
+**Do not enable** until the owner approves the precise physical drawer, actual
+custodians, confirms that Operations is the sole capture point for this physical
+count (no duplicate entry through Accounting's existing physical close workflow),
+verifies the live canonical active positive numeric Staff ID mappings, and tests
+opening, overlapping sessions, overnight, closing and receipt/reconciliation
+handoff end-to-end using fictional data. The named work session flag must also
+be enabled. The explicit capture-authority configuration is a deployment
+attestation, not technical proof that Accounting is not separately collecting a
+physical close:
+
+- `RECEPTION_PHYSICAL_CASH_ENABLED=false` by default.
+- `RECEPTION_PHYSICAL_CASH_CAPTURE_AUTHORITY` must be explicitly `operations_only`.
+- `RECEPTION_PHYSICAL_CASH_DRAWER_CODE` must be the approved unique drawer code;
+  `RECEPTION_PHYSICAL_CASH_DRAWER_LABEL` must be the owner-approved label.
+- `RECEPTION_PHYSICAL_CASH_USER_IDS` must be the verified allowed positive local
+  Operations user IDs, not names, shared credentials or Staff ID guesses.
+- Do not disable or change drawer/custodian settings during unresolved active
+  custody; close and release the initial custody first. Do not grant broad
+  accounting access as a shortcut.
+
+The existing Accounting reconciliation remains authoritative for expected
+balances, variance, correction authorization and financial postings. This candidate
+never sends or changes those records and adds no cross-app outbox. An audited
+link or review process may be built later to use the single physical count
+without making staff type it twice. The 0024 migration cannot be downgraded
+once either custody or observation history exists. Use forward fixes, retaining
+audit history. Reverify Linux and Mac/Windows isolated legacy training upgrades
+with the default-off capture gate.

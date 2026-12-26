@@ -5,12 +5,15 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Drawer } from '@/components/Drawer';
 import { Icon, type IconName } from '@/components/Icon';
 import { OwnerNoticeInbox, useOwnerNoticeInbox } from '@/components/OwnerNoticeInbox';
+import { ReceptionPhysicalCashControls } from '@/components/ReceptionPhysicalCashControls';
 import { api, ApiError } from '@/lib/api';
 import { useLatestRequest } from '@/lib/operation-hooks';
 import { formatPropertyDateTime, propertyDateInput } from '@/lib/property-dates';
 import type { ReceptionDrawerSummary, ReceptionSnapshot } from '@/lib/reception';
 import { freshReceptionSource, ReceptionDepartmentDetails, ReceptionStaffDetails } from './source-details';
+import { pendingBreakfastLabel, ReceptionPendingBreakfastDetails } from './pending-breakfast-details';
 import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
+import { loginPath } from '@/lib/auth-return';
 import styles from './reception.module.css';
 
 const REFRESH_MS = 60_000;
@@ -22,6 +25,15 @@ const receptionStaffUrl = process.env.NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED =
 
 const time = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 const date = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const manilaCalendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' });
+function manilaDay(value: Date) {
+  const parts = manilaCalendar.formatToParts(value);
+  return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-');
+}
+function compactBookingTime(value: string, now: Date | null) {
+  const timestamp = new Date(value);
+  return now && manilaDay(timestamp) === manilaDay(now) ? time.format(timestamp) : formatPropertyDateTime(value);
+}
 const roles: Record<string, string> = { owner: 'Owner', admin: 'Admin', manager: 'Manager', supervisor: 'Supervisor', lead: 'Team lead', staff: 'Staff' };
 
 function useReception() {
@@ -110,11 +122,11 @@ function useInventory(employeeId: number | undefined, canReceive: boolean) {
   };
 }
 
-function Card({ title, icon, children, actions }: {
-  title: string; icon: IconName; children: ReactNode; actions?: ReactNode;
+function Card({ title, icon, children, actions, headerAction }: {
+  title: string; icon: IconName; children: ReactNode; actions?: ReactNode; headerAction?: ReactNode;
 }) {
   return <section className={styles.card}>
-    <h2><span className={styles.cardIcon}><Icon name={icon} /></span>{title}</h2>
+    <div className={styles.cardHeading}><h2><span className={styles.cardIcon}><Icon name={icon} /></span>{title}</h2>{headerAction && <div className={styles.headerAction}>{headerAction}</div>}</div>
     <div className={styles.cardBody}>{children}</div>
     {actions && <div className={styles.cardActions}>{actions}</div>}
   </section>;
@@ -180,9 +192,10 @@ export default function ReceptionPage() {
   const cash = freshAccounting(snapshot?.accounting_cash, now);
   const drawerSummary = freshAccounting(snapshot?.accounting_drawer_summary, now);
   const posSummary = freshReceptionSource(snapshot?.pos_summary, now);
+  const pendingBreakfast = freshReceptionSource(snapshot?.pending_breakfast, now);
   const staffing = freshReceptionSource(snapshot?.staffing, now);
   const scheduledNames = Array.from(new Set(staffing?.schedule.shifts_today?.filter(s => s.scheduled_now).map(s => s.display_name) ?? []));
-  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | 'departments' | 'staff' | null>(null);
+  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | 'departments' | 'staff' | 'breakfast' | null>(null);
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
   const shiftRequest = useRef<string | null>(null);
@@ -194,6 +207,9 @@ export default function ReceptionPage() {
   const [handoverNote, setHandoverNote] = useState('');
   const workSession = snapshot?.work_session;
   const activeShift = workSession?.active;
+  const physicalCash = snapshot?.physical_cash;
+  const closingCountPending = Boolean(physicalCash?.available && physicalCash.opening && !physicalCash.closing);
+  const openingCountPending = Boolean(activeShift && physicalCash?.available && !physicalCash.opening);
   const [signingOut, setSigningOut] = useState(false);
   const [signoutError, setSignoutError] = useState(false);
   const signoutInFlight = useRef(false);
@@ -229,7 +245,7 @@ export default function ReceptionPage() {
     try {
       await api.logout();
       clearStoredUser();
-      window.location.replace('/login');
+      window.location.replace(loginPath('/reception'));
     } catch {
       signoutInFlight.current = false;
       setSigningOut(false);
@@ -256,7 +272,7 @@ export default function ReceptionPage() {
   useEffect(() => {
     if (visibleEmployeeId.current !== employee?.id) {
       visibleEmployeeId.current = employee?.id;
-      setDrawer(current => current === 'start' || current === 'end' || current === 'staff' || current === 'departments' ? null : current);
+      setDrawer(current => current === 'start' || current === 'end' || current === 'staff' || current === 'departments' || current === 'breakfast' ? null : current);
       setFirstReview(false);
       setSecondReview(false);
       setHandoverNote('');
@@ -268,7 +284,7 @@ export default function ReceptionPage() {
   }, [employee?.id]);
 
   async function saveShift() {
-    if (!employee || !workSession || !firstReview || !secondReview || shiftInFlight.current) return;
+    if (!employee || !workSession || !firstReview || !secondReview || shiftInFlight.current || (drawer === 'end' && closingCountPending)) return;
     const intent = shiftIntent.current;
     if (!intent || intent.employeeId !== employee.id || intent.mode !== drawer ||
         intent.previousId !== workSession.last_session_id || intent.activeId !== (activeShift?.id ?? null)) {
@@ -313,8 +329,12 @@ export default function ReceptionPage() {
   }
 
   const lastBookingUpdate = snapshot?.bookings.last_update_at;
-  const bookingTime = (value: string) => now && propertyDateInput(value) === propertyDateInput(now.toISOString())
-    ? time.format(new Date(value)) : formatPropertyDateTime(value);
+  const scheduleCandidate = snapshot?.booking_schedule;
+  const scheduleAge = now && scheduleCandidate ? now.getTime() - Date.parse(scheduleCandidate.fetched_at) : NaN;
+  const sourceAge = now && scheduleCandidate ? now.getTime() - Date.parse(scheduleCandidate.source_read_finished_at) : NaN;
+  const bookingSchedule = now && scheduleCandidate && scheduleCandidate.business_date === manilaDay(now)
+    && scheduleAge >= -20_000 && scheduleAge < 120_000
+    && sourceAge >= -20_000 && sourceAge < 120_000 ? scheduleCandidate : null;
   const candidateEvidence = snapshot?.booking_source_evidence;
   const evidenceAge = now && candidateEvidence ? now.getTime() - Date.parse(candidateEvidence.fetched_at) : NaN;
   const bookingEvidence = evidenceAge >= -20_000 && evidenceAge < 120_000 ? candidateEvidence : null;
@@ -364,22 +384,33 @@ export default function ReceptionPage() {
 
     {snapshot ? <div className={styles.grid}>
             <Card title="Rooms & Guests" icon="rooms" actions={<><ExternalLink href={receptionBeds24Url}>Open Beds24</ExternalLink><RouteLink href="/housekeeping">Room readiness</RouteLink></>}>
-        <p className={styles.caption}>Recent Accounting reports for today · not a full schedule</p>
-        <dl className={styles.metrics}>
-          <Metric label="Reported arrivals" value={snapshot.bookings.arrivals} />
-          <Metric label="Reported checkouts" value={snapshot.bookings.checkouts} />
-          <Metric label="In-house guests" value={null} />
-        </dl>
-        <p className={`${styles.note} ${styles.bookingNote}`}>{lastBookingUpdate
-          ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last Accounting report received {bookingTime(lastBookingUpdate)}.</>
-          : 'Accounting reports unavailable.'}</p>
-        {bookingEvidence && <p className={`${styles.note} ${styles.bookingNote}`}>
-          {bookingEvidence.latest_linked_successful_mirror_at
-            ? <>Last linked booking sync: {bookingTime(bookingEvidence.latest_linked_successful_mirror_at)}. </>
-            : 'No verified linked booking sync time. '}
-          {bookingEvidence.latest_mapped_error_attempt_at && <>A mapped sync error was recorded {bookingTime(bookingEvidence.latest_mapped_error_attempt_at)}. </>}
-          Full schedule and live source status unverified.
-        </p>}
+        {bookingSchedule ? <>
+          <p className={styles.caption}>Beds24 scheduled booking groups today</p>
+          <dl className={styles.metrics}>
+            <Metric label="Scheduled arrivals" value={bookingSchedule.scheduled_arrival_booking_groups} />
+            <Metric label="Scheduled checkouts" value={bookingSchedule.scheduled_checkout_booking_groups} />
+            <Metric label="Overnight groups" value={bookingSchedule.scheduled_overnight_booking_groups} />
+          </dl>
+          <p className={`${styles.note} ${styles.bookingNote}`}>Read {compactBookingTime(bookingSchedule.source_read_finished_at, now)}. Actual checkouts and in-house guests unverified.</p>
+        </> : <>
+          <p className={styles.caption}>Partial Accounting reports · not a full schedule</p>
+          <dl className={styles.metrics}>
+            <Metric label="Reported arrivals" value={snapshot.bookings.arrivals} />
+            <Metric label="Reported checkouts" value={snapshot.bookings.checkouts} />
+            <Metric label="In-house guests" value={null} />
+          </dl>
+          <p className={`${styles.note} ${styles.bookingNote}`}>{lastBookingUpdate
+            ? <>{snapshot.bookings.stale ? 'Older reports. ' : ''}Last report {compactBookingTime(lastBookingUpdate, now)}. </>
+            : 'Accounting reports unavailable. '}
+            {bookingEvidence && <>
+              {bookingEvidence.latest_linked_successful_mirror_at
+                ? <>Last linked booking sync: {compactBookingTime(bookingEvidence.latest_linked_successful_mirror_at, now)}. </>
+                : 'No linked booking sync time. '}
+              {bookingEvidence.latest_mapped_error_attempt_at && <>A mapped sync error was recorded {compactBookingTime(bookingEvidence.latest_mapped_error_attempt_at, now)}. </>}
+            </>}
+            Full schedule and live source status unverified.
+          </p>
+        </>}
       </Card>
 
       <Card title="My Shift" icon="shift" actions={<>
@@ -387,7 +418,7 @@ export default function ReceptionPage() {
         {snapshot.front_desk_id && <RouteLink href="/shift" onClick={selectFrontDesk}>Handover</RouteLink>}
       </>}>
         <dl className={styles.rows}>
-          <StatusRow label="Opening checklist" value={activeShift ? '✓ Operations opened' : workSession ? 'Not started' : 'Unavailable'} />
+          <StatusRow label="Opening checklist" value={openingCountPending ? 'Opening cash count pending' : activeShift ? '✓ Operations opened' : workSession ? 'Not started' : 'Unavailable'} />
           <StatusRow label="Latest open handover" value={snapshot.handover
             ? <><span className={styles.truncate}>{snapshot.handover.title}</span><small>{formatPropertyDateTime(snapshot.handover.created_at)}</small></>
             : 'No open notes'} />
@@ -399,12 +430,14 @@ export default function ReceptionPage() {
 
       <Card title="Breakfast" icon="sun" actions={receptionPosUrl && <ExternalLink href={receptionPosUrl}>Open POS</ExternalLink>}>
         <dl className={styles.rows}>
-          <StatusRow label="Today’s service" value="Unavailable" />
-          <StatusRow label="Tomorrow’s choices" value="Unavailable" />
+          <StatusRow label="Today’s pending choices" value={pendingBreakfastLabel(pendingBreakfast?.days[0])} />
+          <StatusRow label="Tomorrow’s pending choices" value={pendingBreakfastLabel(pendingBreakfast?.days[1])} />
         </dl>
+        {pendingBreakfast && <button type="button" className={styles.summaryButton} onClick={() => setDrawer('breakfast')}>View breakfast choices</button>}
+        <p className={styles.note}>Pending choices only. Guest allowance and service status are unavailable.</p>
       </Card>
 
-      <Card title="Daily Transactions" icon="review" actions={receptionAccountingUrl && <ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink>}>
+      <Card title="Daily Transactions" icon="review" headerAction={receptionAccountingUrl && <ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink>}>
         {drawerSummary ? <DrawerSummary summary={drawerSummary} /> : <>
         {cash && <p className={styles.caption}>One closed cash reconciliation for {cash.business_date} · fetched {time.format(new Date(cash.fetched_at))}. Not a daily total.</p>}
         <dl className={styles.rows}>
@@ -413,11 +446,11 @@ export default function ReceptionPage() {
           <StatusRow label="Counted cash and variance" value={cash ? `${cash.currency} ${cash.counted_cash} / ${cash.variance}` : 'Unavailable'} />
         </dl>
         </>}
+        <ReceptionPhysicalCashControls employeeId={employee?.id} state={snapshot.physical_cash} canReview={Boolean(snapshot.physical_cash_review_available) && employee?.role === 'owner'} refresh={refresh} />
       </Card>
 
-      <Card title="Live Departments" icon="health" actions={<>
+      <Card title="Live Departments" icon="health" headerAction={receptionPosUrl && <ExternalLink href={receptionPosUrl}>Open POS</ExternalLink>} actions={<>
         <RouteLink href="/housekeeping">Room cleaning</RouteLink>
-        <ExternalLink href={receptionPosUrl}>Open POS</ExternalLink>
         {snapshot.can_receive && <RouteLink href="/expected-deliveries">Expected deliveries</RouteLink>}
         {canRequestStock && <RouteLink href="/stock-requests">Request stock</RouteLink>}
       </>}>
@@ -461,6 +494,9 @@ export default function ReceptionPage() {
       <RouteLink href="/">Operations home</RouteLink>
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
+    <Drawer item={drawer === 'breakfast' && snapshot ? {} : null} title="Pending breakfast choices" onClose={() => setDrawer(null)} showSupplemental={false}>
+      <ReceptionPendingBreakfastDetails summary={pendingBreakfast} />
+    </Drawer>
     <Drawer item={drawer === 'departments' && snapshot ? {} : null} title="Department ticket counts" onClose={() => setDrawer(null)} showSupplemental={false}>
       <ReceptionDepartmentDetails summary={posSummary} />
     </Drawer>
@@ -478,9 +514,10 @@ export default function ReceptionPage() {
           <label><input type="checkbox" checked={firstReview} disabled={shiftSubmitting} onChange={e => setFirstReview(e.target.checked)} /> {drawer === 'start' ? 'Reviewed the prior handover' : 'Reviewed today’s tasks'}</label>
           <label><input type="checkbox" checked={secondReview} disabled={shiftSubmitting} onChange={e => setSecondReview(e.target.checked)} /> {drawer === 'start' ? 'Reviewed today’s arrivals and priorities' : 'Reviewed the handover for the next staff member'}</label>
           {drawer === 'end' && <label>Handover note (optional)<textarea maxLength={2000} value={handoverNote} disabled={shiftSubmitting} onChange={e => setHandoverNote(e.target.value)} /></label>}
-          <p className={styles.note}>Cash opening, closing and variance are not confirmed here. Complete the assigned Accounting workflow separately.</p>
+          <p className={styles.note}>Physical counts are separate from Accounting reconciliation. Complete the assigned Accounting workflow separately.</p>
+          {drawer === 'end' && closingCountPending && <p role="status">Record closing cash under Daily Transactions before ending drawer custody. <button type="button" className="btn secondary" onClick={() => { setDrawer(null); window.setTimeout(() => document.getElementById('record-closing-cash')?.focus(), 0); }}>Go to closing cash</button></p>}
           {shiftError && <p role="alert">{shiftError}</p>}
-          <button type="button" className="btn primary" disabled={shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? !activeShift : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Confirm closing'}</button>
+          <button type="button" className="btn primary" disabled={shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? (!activeShift || closingCountPending) : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Confirm closing'}</button>
         </> : <>
         <p>{drawer === 'start' ? 'Shift opening is unavailable here.' : 'Shift closing is unavailable here.'}</p>
         <dl className={styles.rows}>

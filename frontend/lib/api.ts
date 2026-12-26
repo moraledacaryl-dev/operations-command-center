@@ -1,6 +1,7 @@
 import type { ManagedNotices, NoticeAudience, NoticeInbox } from './owner-notices';
-import type { ReceptionSnapshot, ReceptionWorkSession } from './reception';
+import type { ReceptionSnapshot, ReceptionWorkSession, PhysicalCashReceipt, PhysicalCashReview } from './reception';
 import { workErrorText } from './work-display';
+import { loginPath, passwordChangePath, receptionReturnFromLocation } from './auth-return';
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
 
@@ -76,12 +77,12 @@ async function request<T>(path: string, init?: RequestInit, responseType: 'json'
   if (!res.ok) {
     if (res.status === 428 && typeof window !== 'undefined' && window.location.pathname !== '/change-password') {
       const body = await res.clone().json().catch(() => null);
-      if (body?.code === 'password_change_required') window.location.href = '/change-password';
+      if (body?.code === 'password_change_required') window.location.href = passwordChangePath(receptionReturnFromLocation(window.location.pathname, window.location.search));
     }
     if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/login')) {
       window.localStorage.removeItem('cc_user');
       window.localStorage.removeItem('cc_department_id');
-      window.location.href = '/login';
+      window.location.href = loginPath(receptionReturnFromLocation(window.location.pathname, window.location.search));
     }
     throw await normalizedError(res, path);
   }
@@ -139,6 +140,10 @@ export const api = {
     request<ReceptionWorkSession>('/reception/work-session/start', { method:'POST', body:JSON.stringify(payload) }),
   endReceptionWorkSession: (id:number, payload: {expected_employee_id:number; tasks_reviewed:boolean; handover_reviewed:boolean; handover_note:string}) =>
     request<ReceptionWorkSession>(`/reception/work-session/${id}/end`, { method:'POST', body:JSON.stringify(payload) }),
+  observeReceptionPhysicalCash: (sessionId: number, payload: {expected_employee_id: number; request_id: string; kind: 'opening' | 'closing'; amount_php: string}) =>
+    request<PhysicalCashReceipt>(`/reception/work-session/${sessionId}/cash-observations`, {method:'POST', body:JSON.stringify(payload)}),
+  reviewReceptionPhysicalCash: (beforeId?: number, signal?: AbortSignal) =>
+    request<{items:PhysicalCashReview[]; next_before_id:number|null}>(`/reception/cash-observations/review${beforeId ? '?before_id=' + beforeId : ''}`, {signal}),
   stockRequestAccess: (signal?: AbortSignal) => request<{enabled:boolean}>("/stock-requests/access", { signal }),
   stockRequestCatalog: (locationId?:string) => request<{locations:{id:string;name:string;grant_revision:number}[];location_id:string|null;items:{id:string;name:string;unit:string;precision:number}[]}>(`/stock-requests/catalog${locationId?"?location_id="+encodeURIComponent(locationId):""}`),
   stockRequestHistory: () => request<{id:string;reference:string;status:string;location_id:string;location_name:string;note:string;lines:{item_id:string;item_name:string;unit:string;quantity:string}[]}[]>("/stock-requests"),

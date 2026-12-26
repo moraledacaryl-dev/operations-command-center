@@ -341,7 +341,7 @@ def test_booking_evidence_requires_unique_active_canonical_staff_link(workspace,
     assert client.get("/api/reception").json()["booking_source_evidence"] is None
     with session() as db:
         db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll",
-                                    external_user_id="fiction-staff-1", status="inactive"))
+                                    external_user_id="00101", status="inactive"))
         db.commit()
     assert client.get("/api/reception").json()["booking_source_evidence"] is None
     with session() as db:
@@ -363,7 +363,7 @@ def test_booking_evidence_requires_unique_active_canonical_staff_link(workspace,
         db.commit()
     result = client.get("/api/reception").json()["booking_source_evidence"]
     assert result["coverage"] == "partial_mirror_evidence"
-    assert len(calls) == 1 and "fiction-staff" not in json.dumps(result)
+    assert len(calls) == 1 and "staff_source_id" not in result
     sign_in(client, 2)
     assert client.get("/api/reception?employee_id=1").json()["booking_source_evidence"] is None
     assert len(calls) == 1
@@ -459,3 +459,66 @@ def test_drawer_summary_requires_named_reception_and_does_not_forward_private_fi
     assert result["accounting_cash"] is None
     assert "bank_detail" not in response.text and key not in response.text
     assert len(calls) == 1
+
+
+def test_schedule_scope_canonical_numeric_link_and_partial_fallback(workspace, monkeypatch):
+    from app.integration_models import ExternalUserIdentity
+    from app.services import reception_booking_schedule as service
+    from app.services import reception_booking_source as evidence_service
+
+    client, session = workspace
+    for key, value in {
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_ENABLED": "true",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_USER_IDS": "1,2",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_PROPERTY_ID": "123",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_URL": "https://accounting.example.test/api/integrations/reception/booking-schedule",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_HOST": "accounting.example.test",
+        "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY": "fictional-schedule-unique-service-key-8c03",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED": "true",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS": "1,2",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL": "https://accounting.example.test/api/integrations/reception/booking-source-evidence",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_HOST": "accounting.example.test",
+        "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY": "fictional-evidence-unique-service-key-3d36",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    monkeypatch.setattr(evidence_service, "utc_now", lambda: NOW)
+    calls = []
+    def schedule_fetch(url, key):
+        calls.append("schedule")
+        return {"coverage": "validated_paginated_scheduled_booking_groups",
+                "business_date": "2026-11-03", "timezone": "Asia/Manila", "property_scope_id": 123,
+                "source_read_started_at": NOW.isoformat(), "source_read_finished_at": NOW.isoformat(),
+                "scheduled_arrival_booking_groups": 2, "scheduled_checkout_booking_groups": 1,
+                "scheduled_overnight_booking_groups": 4, "actual_arrival_booking_groups": None,
+                "actual_checkout_booking_groups": None, "actual_in_house_guest_count": None}
+    def evidence_fetch(url, key):
+        calls.append("partial")
+        return {"coverage": "partial_mirror_evidence", "complete_manifest_verified": False,
+                "source_heartbeat_at": None, "retrieved_at": NOW.isoformat(),
+                "latest_linked_successful_mirror_at": None, "latest_mapped_error_attempt_at": None}
+    monkeypatch.setattr(service, "_fetch", schedule_fetch)
+    monkeypatch.setattr(evidence_service, "_fetch", evidence_fetch)
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["booking_schedule"] is None
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll",
+                                    external_user_id="00101", status="active"))
+        db.commit()
+    blocked = client.get("/api/reception").json()
+    assert blocked["booking_schedule"] is None and blocked["booking_source_evidence"] is None and calls == []
+    with session() as db:
+        db.query(ExternalUserIdentity).filter_by(user_id=1).one().external_user_id = "101"
+        db.commit()
+    valid = client.get("/api/reception").json()
+    assert valid["booking_schedule"]["scheduled_arrival_booking_groups"] == 2
+    assert "property_scope_id" not in valid["booking_schedule"]
+    assert valid["booking_source_evidence"] is None and calls == ["schedule"]
+    monkeypatch.setattr(service, "_fetch", lambda *_: {"coverage": "partial"})
+    fallback = client.get("/api/reception").json()
+    assert fallback["booking_schedule"] is None
+    assert fallback["booking_source_evidence"]["coverage"] == "partial_mirror_evidence" and calls == ["schedule", "partial"]
+    sign_in(client, 2)
+    blocked = client.get("/api/reception?employee_id=1").json()
+    assert blocked["booking_schedule"] is None and blocked["booking_source_evidence"] is None
+    assert calls == ["schedule", "partial"]

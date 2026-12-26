@@ -4,11 +4,11 @@ Production release 230081fbea13518ba0c517e881309cb48d3c2e81 is the existing heal
 
 | Workflow | Candidate evidence | Remaining release gate |
 | --- | --- | --- |
-| Named Operations login | Current authenticated user; a single active positive numeric Staff source mapping is required for each protected cross-app source; explicit separate local user allowlists. | Verify current employee ID and role mappings in every live app; do not create staff identities or permissions merely to test. |
+| Named Operations login | Current named user; primary Front Desk defaults to Reception, other staff retain own workspace; safe same-tab return survives expiry and temporary-password change. A unique active canonical numeric Staff mapping and separate local allowlists guard protected sources. | Verify current employee ID and role mappings in every live app; do not create staff identities or permissions merely to test. |
 | Start/end work session | Server timestamps; one open per named employee; atomic stale start prevention, request idempotency, captured exact session ID on UI, optional Front Desk handover; explicit sign out after close. | Operational record only. Do not enable until cash-required workflows are resolved; no payroll clock or Accounting reconciliation assertion. |
-| Rooms and Guests | Recent booking changes and separately verified partial property-linked Accounting mirror evidence. | Full property-level read-only Beds24 schedule, complete pagination and credential scope; physical checkout and guest balances cannot be inferred. Actual input remains in Beds24. |
-| Breakfast | Existing POS workflows and distinct drink-task counts only when POS source verified. | Current and tomorrow's eligible guest choices, included/extra entitlements, verified booking guest count, named Café/Barista staff, station and flags; no duplicate POS/Accounting posting. |
-| Daily Transactions | Dedicated one-drawer posted movement/transfer projection, ledger opening, expected cash, distinct closed physical count/variance evidence when canonical source is valid. | No broad Accounting role; physical opening/closing count and source-level handling of approved transactions require named access, drawer and independent review. No inferred online collections, actual sales, or automatic posting. |
+| Rooms and Guests | Default-off property-pinned, validated paginated Beds24 scheduled booking-group counts; explicitly partial Accounting change/mirror fallback. | Verify exact property, read-only credential, scope, timezone, coverage, shared API-credit throttling and latency. Actual physical checkout and guest balances cannot be inferred. Actual input remains in Beds24. |
+| Breakfast | Separate pending eligible unreserved breakfast choice counts for today/tomorrow, drink-choice breakdown; KDS drink tasks distinct. | Guest-level entitlement, served status, included/extra charges, verified booking guest count, named Café/Barista staff, station and flags; no duplicate POS/Accounting posting. |
+| Daily Transactions | Dedicated one-drawer posted movement/transfer projection and closed count/variance read; separately, default-off immutable physical opening/closing observation tied to exact named work session with exclusive drawer custody and owner-only monetary history. | Owner verifies exclusive count capture authority, actual drawer/custodians, interrupted-custody recovery and independent Accounting review/handoff; do not give broad Accounting role; source-level transaction posting requires scoped permissions. No inferred online collections, actual sales, or automatic posting. |
 | Departments | Existing Operations cleaning checklist and actual clearance distinct from scheduled checkout; authorized delivery/stock requests; scoped current POS active order/line counts. | Confirm real department grant and stock classification, POS KDS station mapping, read-only service ingress and outages. |
 | Staff | Published schedule records; separate approved attendance records, no physical-presence claim. | Verify current publication/timezone, cross-app named mapping, and actual staff permissions. |
 | From the Owner | Active notice always visible; optional individual acknowledgment, named/time-stamped history, checklist completion distinct, expiry at Manila day end by default; owner history response refresh with account switch handling. | End-to-end test owner and named staff roles in isolated staging. No live notice/test history creation in production. |
@@ -25,9 +25,9 @@ Production release 230081fbea13518ba0c517e881309cb48d3c2e81 is the existing heal
 
 ## Draft source references
 
-- Operations original #274, owner notices #275, Beds24 mirror evidence #276, POS/staff receivers #277, drawer #278.
-- Accounting #439/#440 cash-drawer service and #441 booking evidence.
-- POS #158 station summary; #159 pending eligible planned breakfast-choice candidate is not a full guest allowance/service plan.
+- Operations original #274, owner notices #275, Beds24 mirror evidence #276, POS/staff receivers #277, drawer #278, pending breakfast #279, physical cash #280, scheduled booking counts #281 and isolated login return #282.
+- Accounting #439 consolidated #440 cash-drawer, #441 booking evidence and #442 scheduled counts.
+- POS #158 consolidated station summary and #159 pending eligible planned breakfast-choice candidate is not a full guest allowance/service plan.
 - Staff #303 published schedule/approved attendance projection.
 
 All candidate code is separate from live production until the release gates above pass.

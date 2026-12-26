@@ -52,9 +52,11 @@ def booking_source_evidence(db, user_id: int):
     url = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_URL", "").strip()
     allowed_host = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_HOST", "accounting.hiddenoasis.app").strip().lower()
     key = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "").strip()
+    other_keys = {os.getenv(name, "").strip() for name in ("RECEPTION_ACCOUNTING_CASH_KEY",
+                  "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY", "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY")}
     if (not HOST.fullmatch(allowed_host) or len(key) < 32 or
             len(set(key)) < 12 or not re.fullmatch(r"[!-~]+", key) or key.casefold().startswith(("changeme", "replace", "placeholder")) or
-            key in {os.getenv(name, "").strip() for name in ("RECEPTION_ACCOUNTING_CASH_KEY", "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY")}):
+            key in other_keys):
         return None
     try:
         parts = urlsplit(url)
