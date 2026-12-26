@@ -1,7 +1,7 @@
 """Read-only Operations snapshot for the Reception workspace."""
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ from ..integration_models import AccountingRoomBooking
 from ..services.accounting_room_workflow import ACTIVE
 from ..services.reception_accounting import cash_snapshot
 from ..services import reception_work_sessions as work_sessions
+from ..services import reception_physical_cash as physical_cash
 from .api import require_user
 from .delivery_receiver_grants import current_receiver
 from .housekeeping import _frontdesk, list_turnovers
@@ -89,13 +90,17 @@ def reception(user: models.User = Depends(require_user), db: Session = Depends(g
             raise
         can_receive = False
 
+    current_work_session = work_sessions.snapshot(db, user)
     return {
         "employee": {"id": user.id, "name": user.name, "role": user.role},
         "read_at": now,
         "front_desk_id": front_desk_id,
         "bookings": booking_updates(db, now),
         "accounting_cash": cash_snapshot(user.id),
-        "work_session": work_sessions.snapshot(db, user),
+        "work_session": current_work_session,
+        "physical_cash": physical_cash.snapshot(db, user, current_work_session),
+        "physical_cash_review_available": user.role == "owner" and (physical_cash.configuration() is not None or
+            db.query(models.ReceptionCashObservation.id).first() is not None),
         "housekeeping": housekeeping if turnover_rows else None,
         "tasks": [{"id": task.id, "title": task.title} for task in tasks],
         "handover": {"title": handover.title, "created_at": handover.created_at} if handover else None,
@@ -113,3 +118,14 @@ def start_work_session(payload: work_sessions.StartSession, user: models.User = 
 def end_work_session(session_id: int, payload: work_sessions.EndSession,
                      user: models.User = Depends(require_user), db: Session = Depends(get_db)):
     return work_sessions.end(db, user, session_id, payload)
+
+@router.post("/reception/work-session/{session_id}/cash-observations")
+def observe_physical_cash(session_id: int, payload: physical_cash.ObserveCash,
+                          user: models.User = Depends(require_user), db: Session = Depends(get_db)):
+    return physical_cash.record(db, user, session_id, payload)
+
+
+@router.get("/reception/cash-observations/review")
+def review_physical_cash(before_id: int | None = Query(default=None, gt=0),
+                         user: models.User = Depends(require_user), db: Session = Depends(get_db)):
+    return physical_cash.owner_review(db, user, before_id)

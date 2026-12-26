@@ -16,6 +16,7 @@ async function fixture(page: Page) {
   let logoutCalls = 0;
   let seen = false;
   let completed = false;
+  let physicalCashRequests = 0;
   const notice = {
     id: 9, title: 'Check the welcome area', message: 'Review the front desk checklist before arrivals.',
     status: 'Active', expires_at: '2099-12-22T16:00:00Z', urgent: true, due_on: null,
@@ -43,6 +44,17 @@ async function fixture(page: Page) {
   }, { staff: user, training });
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/reception/work-session/61/cash-observations') {
+      const payload = route.request().postDataJSON();
+      expect(payload.expected_employee_id).toBe(user.id);
+      expect(payload.amount_php).toBe(payload.kind === 'opening' ? '0.00' : '120.01');
+      expect(payload.request_id).toMatch(/^[0-9a-f-]{36}$/);
+      physicalCashRequests++;
+      const record = {id: 90 + physicalCashRequests, kind: payload.kind, status: 'recorded_not_reconciled' as const,
+        recorded_at: '2026-12-22T00:42:00Z', property_day: '2026-12-22'};
+      snapshot = {...snapshot, physical_cash: {...snapshot.physical_cash!, [payload.kind]: record}};
+      return route.fulfill({json:record});
+    }
     if (path === '/api/reception/work-session/start') {
       const payload = route.request().postDataJSON();
       expect(payload.expected_employee_id).toBe(user.id);
@@ -97,6 +109,15 @@ async function fixture(page: Page) {
     return route.fulfill({ json: { departments: user.departments, items: [], has_more: false, unread_count: 0 } });
   });
   return {
+    enablePhysicalCash: () => {
+      snapshot = {...snapshot, work_session:{active:{id:61,started_at:'2026-12-22T00:42:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:61},
+        physical_cash:{session_id:61, drawer_label:'Fictional drawer', available:true, opening:null, closing:null}};
+    },
+    replacePhysicalSession: () => {
+      snapshot = {...snapshot, work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62},
+        physical_cash:{session_id:62,drawer_label:'Fictional drawer',available:true,opening:null,closing:null}};
+    },
+    physicalCashRequests: () => physicalCashRequests,
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     replaceShift: () => { snapshot = {...snapshot,work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62}}; },
     setCash: (cash: ReceptionSnapshot["accounting_cash"]) => { snapshot = { ...snapshot, accounting_cash: cash }; },
@@ -339,3 +360,38 @@ test('stale shift drawer cannot close a new work session after refresh', async (
   await expect(page.getByRole('alert').filter({hasText:'The work session changed'})).toBeVisible();
   expect(data.logoutCalls()).toBe(0);
 });
+
+test('physical counts use exact session and never claim Accounting reconciliation', async ({page}) => {
+  const data = await fixture(page);
+  data.enablePhysicalCash();
+  await page.setViewportSize({width:1536,height:864});
+  await page.goto('/reception');
+  await page.getByRole('button',{name:'Claim drawer and count opening cash'}).click();
+  await page.getByLabel('Actual cash counted (PHP)').fill('0.00');
+  await expect(page.getByText(/Do not enter this count again in Accounting/)).toBeVisible();
+  await page.getByRole('button',{name:'Record actual count'}).click();
+  await expect(page.getByText(/Opening recorded · Closing not recorded/)).toBeVisible();
+  await page.getByRole('button',{name:'Record closing cash'}).click();
+  await page.getByLabel('Actual cash counted (PHP)').fill('120.01');
+  await page.getByRole('button',{name:'Record actual count'}).click();
+  await expect(page.getByText(/Opening recorded · Closing recorded/)).toBeVisible();
+  await expect(page.getByText('Actual cash only. Not reconciled in Accounting.')).toBeVisible();
+  await expect(page.getByText('120.01',{exact:true})).toHaveCount(0);
+  expect(data.physicalCashRequests()).toBe(2);
+  const size = await page.evaluate(() => ({width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight}));
+  expect(size.width).toBeLessThanOrEqual(1536);
+  expect(size.height).toBeLessThanOrEqual(864);
+});
+
+test('stale physical count drawer cannot record into a replacement session', async ({page}) => {
+  const data = await fixture(page);
+  data.enablePhysicalCash();
+  await page.goto('/reception');
+  await page.getByRole('button',{name:'Claim drawer and count opening cash'}).click();
+  await page.getByLabel('Actual cash counted (PHP)').fill('0.00');
+  data.replacePhysicalSession();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('dialog',{name:'Opening cash count'})).toHaveCount(0);
+  expect(data.physicalCashRequests()).toBe(0);
+});
+

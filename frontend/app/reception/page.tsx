@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Drawer } from '@/components/Drawer';
 import { Icon, type IconName } from '@/components/Icon';
 import { OwnerNoticeInbox, useOwnerNoticeInbox } from '@/components/OwnerNoticeInbox';
+import { ReceptionPhysicalCashControls } from '@/components/ReceptionPhysicalCashControls';
 import { api, ApiError } from '@/lib/api';
 import { useLatestRequest } from '@/lib/operation-hooks';
 import { formatPropertyDateTime } from '@/lib/property-dates';
@@ -356,6 +357,7 @@ export default function ReceptionPage() {
           <StatusRow label="Cash and online collections" value="Unavailable" />
           <StatusRow label="Counted cash and variance" value={cash ? `${cash.currency} ${cash.counted_cash} / ${cash.variance}` : 'Unavailable'} />
         </dl>
+        <ReceptionPhysicalCashControls employeeId={employee?.id} state={snapshot.physical_cash} canReview={Boolean(snapshot.physical_cash_review_available) && employee?.role === 'owner'} refresh={refresh} />
       </Card>
 
       <Card title="Live Departments" icon="health" actions={<>

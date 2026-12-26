@@ -136,6 +136,7 @@ def start(db, user, payload: StartSession):
 
 
 def end(db, user, session_id, payload: EndSession):
+    from . import reception_physical_cash
     department_id = _check(db, user, payload.expected_employee_id)
     row = db.query(models.ReceptionWorkSession).filter_by(
         id=session_id, user_id=user.id, department_id=department_id,
@@ -151,13 +152,16 @@ def end(db, user, session_id, payload: EndSession):
         raise HTTPException(409, "Work session time needs review.")
     # Claim the close before writing its optional handover. This protects
     # SQLite and repeat requests even when row locking is unavailable.
-    changed = db.query(models.ReceptionWorkSession).filter_by(id=row.id, ended_at=None).update(
+    changed = db.query(models.ReceptionWorkSession).filter_by(id=row.id, ended_at=None).filter(
+        reception_physical_cash.end_guard(row.id, now)).update(
         {"ended_at": now}, synchronize_session=False)
     if changed != 1:
         db.rollback()
         current = db.get(models.ReceptionWorkSession, session_id)
         if current and current.user_id == user.id and current.ended_at:
             return _present(current)
+        if db.query(models.ReceptionCashCustody.id).filter_by(session_id=session_id, released_at=None).first():
+            raise HTTPException(409, "Record the closing physical count before ending drawer custody. Contact the owner if unavailable.")
         raise HTTPException(409, "Work session changed. Refresh first.")
     if payload.handover_note:
         note = models.ShiftNote(
@@ -168,6 +172,7 @@ def end(db, user, session_id, payload: EndSession):
         db.add(note)
         db.flush()
         row.handover_note_id = note.id
+    reception_physical_cash.release_on_end(db, session_id, now)
     db.commit()
     db.refresh(row)
     return _present(row)
