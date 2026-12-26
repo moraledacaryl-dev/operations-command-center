@@ -10,6 +10,7 @@ import { useLatestRequest } from '@/lib/operation-hooks';
 import { formatPropertyDateTime } from '@/lib/property-dates';
 import type { ReceptionSnapshot } from '@/lib/reception';
 import { freshReceptionSource, ReceptionDepartmentDetails, ReceptionStaffDetails } from './source-details';
+import { pendingBreakfastLabel, ReceptionPendingBreakfastDetails } from './pending-breakfast-details';
 import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
 import styles from './reception.module.css';
 
@@ -141,9 +142,10 @@ export default function ReceptionPage() {
   const cashAge = now && candidateCash ? now.getTime() - Date.parse(candidateCash.fetched_at) : NaN;
   const cash = cashAge >= -20_000 && cashAge < 120_000 ? candidateCash : null;
   const posSummary = freshReceptionSource(snapshot?.pos_summary, now);
+  const pendingBreakfast = freshReceptionSource(snapshot?.pending_breakfast, now);
   const staffing = freshReceptionSource(snapshot?.staffing, now);
   const scheduledNames = Array.from(new Set(staffing?.schedule.shifts_today?.filter(s => s.scheduled_now).map(s => s.display_name) ?? []));
-  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | 'departments' | 'staff' | null>(null);
+  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | 'departments' | 'staff' | 'breakfast' | null>(null);
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
   const shiftRequest = useRef<string | null>(null);
@@ -210,7 +212,7 @@ export default function ReceptionPage() {
   useEffect(() => {
     if (visibleEmployeeId.current !== employee?.id) {
       visibleEmployeeId.current = employee?.id;
-      setDrawer(current => current === 'start' || current === 'end' || current === 'staff' || current === 'departments' ? null : current);
+      setDrawer(current => current === 'start' || current === 'end' || current === 'staff' || current === 'departments' || current === 'breakfast' ? null : current);
       setFirstReview(false);
       setSecondReview(false);
       setHandoverNote('');
@@ -329,9 +331,11 @@ export default function ReceptionPage() {
 
       <Card title="Breakfast" icon="sun" actions={receptionPosUrl && <ExternalLink href={receptionPosUrl}>Open POS</ExternalLink>}>
         <dl className={styles.rows}>
-          <StatusRow label="Today’s service" value="Unavailable" />
-          <StatusRow label="Tomorrow’s choices" value="Unavailable" />
+          <StatusRow label="Today’s pending choices" value={pendingBreakfastLabel(pendingBreakfast?.days[0])} />
+          <StatusRow label="Tomorrow’s pending choices" value={pendingBreakfastLabel(pendingBreakfast?.days[1])} />
         </dl>
+        {pendingBreakfast && <button type="button" className={styles.summaryButton} onClick={() => setDrawer('breakfast')}>View breakfast choices</button>}
+        <p className={styles.note}>Pending choices only. Guest allowance and service status are unavailable.</p>
       </Card>
 
       <Card title="Daily Transactions" icon="review" actions={receptionAccountingUrl && <ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink>}>
@@ -389,6 +393,9 @@ export default function ReceptionPage() {
       <RouteLink href="/">Operations home</RouteLink>
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
+    <Drawer item={drawer === 'breakfast' && snapshot ? {} : null} title="Pending breakfast choices" onClose={() => setDrawer(null)} showSupplemental={false}>
+      <ReceptionPendingBreakfastDetails summary={pendingBreakfast} />
+    </Drawer>
     <Drawer item={drawer === 'departments' && snapshot ? {} : null} title="Department ticket counts" onClose={() => setDrawer(null)} showSupplemental={false}>
       <ReceptionDepartmentDetails summary={posSummary} />
     </Drawer>
