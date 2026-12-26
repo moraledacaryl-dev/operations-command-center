@@ -32,4 +32,4 @@ Seen and checklist completion are optional, separate records. The owner may disp
 
 ## Release and rollback
 
-The owner panel adds migration `0022_owner_notices`. Apply it through the existing protected release process after a verified backup. A code revert can leave the notice tables intact. Migration downgrade is guarded once notice history exists. Existing connector provisioning stays outside this change. Live training updates remain gated on verifying the actual workflow.
+The owner panel adds migration `0022_owner_notices`. Apply it through the existing protected release process after a verified backup. Use a forward application revert that retains migration `0022_owner_notices` and the notice tables. Readiness requires the release and database heads to match. The downgrade guard preserves notice history once records exist. Existing connector provisioning stays outside this change. Live training updates remain gated on verifying the actual workflow.
