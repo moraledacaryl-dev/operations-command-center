@@ -126,6 +126,7 @@ async function fixture(page: Page, owner = false) {
     physicalCashRequests: () => physicalCashRequests,
     revokeOwnerReview: () => { snapshot = {...snapshot,employee:{...snapshot.employee,role:'staff'},physical_cash_review_available:false}; },
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
+    setUnresolvedDueTasks: (count:number) => { if (snapshot.work_session) snapshot = {...snapshot, work_session:{...snapshot.work_session, unresolved_due_tasks:count}}; },
     replaceShift: () => { snapshot = {...snapshot,work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62}}; },
     setRoomMirrorList: (list: ReceptionSnapshot["booking_mirror_list"]) => { snapshot = {...snapshot, booking_mirror_list: list}; },
     setSchedule: (schedule: ReceptionSnapshot["booking_schedule"]) => { snapshot = { ...snapshot, booking_schedule: schedule }; },
@@ -339,7 +340,7 @@ test('named work session records opening then closes with explicit signout, with
   await page.getByRole('checkbox', {name:'Reviewed today’s arrivals and priorities'}).check();
   await expect(page.getByText(/does not clock payroll or confirm Accounting cash/)).toBeVisible();
   await confirmOpening.click();
-  await expect(page.getByText('✓ Operations opened')).toBeVisible();
+  await expect(page.getByText('Shift opened')).toBeVisible();
   await expect(page.getByRole('button', {name:'Start Shift'})).toHaveCount(0);
   await page.getByRole('button', {name:'End Shift'}).click();
   await page.getByRole('checkbox', {name:'Reviewed today’s tasks'}).check();
@@ -363,7 +364,7 @@ test('stale shift drawer cannot close a new work session after refresh', async (
   await page.getByRole('checkbox', {name:'Reviewed the prior handover'}).check();
   await page.getByRole('checkbox', {name:'Reviewed today’s arrivals and priorities'}).check();
   await page.getByRole('button', {name:'Confirm opening'}).click();
-  await expect(page.getByText('✓ Operations opened')).toBeVisible();
+  await expect(page.getByText('Shift opened')).toBeVisible();
   await page.getByRole('button', {name:'End Shift'}).click();
   await page.getByRole('checkbox', {name:'Reviewed today’s tasks'}).check();
   await page.getByRole('checkbox', {name:'Reviewed the handover for the next staff member'}).check();
@@ -757,4 +758,28 @@ test('known rooms and guests render from the partial Accounting mirror and disap
   await expect(page.getByText('Fictional Guest')).toHaveCount(0);
   await expect(page.getByText('Known Accounting bookings · partial schedule')).toHaveCount(0);
   await expect(page.getByText('Reported arrivals',{exact:true})).toBeVisible();
+});
+
+
+test('end shift requires a handover note only when unresolved due tasks exist', async ({page}) => {
+  const data = await fixture(page);
+  data.enableShift();
+  await page.goto('/reception');
+  await page.getByRole('button',{name:'Start Shift'}).click();
+  await page.getByLabel('Reviewed the prior handover').check();
+  await page.getByLabel('Reviewed today’s arrivals and priorities').check();
+  await page.getByRole('button',{name:'Confirm opening'}).click();
+  await expect(page.getByText('Shift opened')).toBeVisible();
+  data.setUnresolvedDueTasks(2);
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await page.getByRole('button',{name:'End Shift'}).click();
+  await page.getByLabel('Reviewed today’s tasks').check();
+  await page.getByLabel('Reviewed the handover for the next staff member').check();
+  await expect(page.getByText('2 unresolved due tasks.',{exact:false})).toBeVisible();
+  const confirm = page.getByRole('button',{name:'Confirm closing'});
+  await expect(confirm).toBeDisabled();
+  await page.getByLabel('Handover note (required)').fill('Fictional handover');
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect(page.getByText('Work session closed. Sign out before leaving.')).toBeVisible();
 });
