@@ -715,6 +715,12 @@ test('known rooms and guests render from the partial Accounting mirror and disap
   });
   await page.setViewportSize({width:1536,height:864});
   await page.goto('/reception');
+  await expect(page.getByText('Known Accounting bookings · partial schedule')).toBeVisible();
+  await expect(page.getByText('Known scheduled arrivals')).toBeVisible();
+  await expect(page.getByText('Known scheduled checkouts')).toBeVisible();
+  await expect(page.getByText('Known overnight groups')).toBeVisible();
+  await expect(page.getByText('Actual arrivals, departures and in-house guests unverified.', {exact:false})).toBeVisible();
+  await expect(page.getByText('Reported arrivals',{exact:true})).toHaveCount(0);
   await page.getByRole('button', {name:'View known rooms & guests (1)'}).click();
   await expect(page.getByRole('heading',{name:'Room 5'})).toBeVisible();
   await expect(page.getByText('Fictional Guest')).toBeVisible();
@@ -725,4 +731,6 @@ test('known rooms and guests render from the partial Accounting mirror and disap
   await page.getByRole('button',{name:'Refresh Operations'}).click();
   await expect(page.getByRole('button',{name:/View known rooms/})).toHaveCount(0);
   await expect(page.getByText('Fictional Guest')).toHaveCount(0);
+  await expect(page.getByText('Known Accounting bookings · partial schedule')).toHaveCount(0);
+  await expect(page.getByText('Reported arrivals',{exact:true})).toBeVisible();
 });
