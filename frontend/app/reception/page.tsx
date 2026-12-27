@@ -195,7 +195,7 @@ export default function ReceptionPage() {
   const pendingBreakfast = freshReceptionSource(snapshot?.pending_breakfast, now);
   const staffing = freshReceptionSource(snapshot?.staffing, now);
   const scheduledNames = Array.from(new Set(staffing?.schedule.shifts_today?.filter(s => s.scheduled_now).map(s => s.display_name) ?? []));
-  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | 'departments' | 'staff' | 'breakfast' | null>(null);
+  const [drawer, setDrawer] = useState<'start' | 'end' | 'notices' | 'departments' | 'staff' | 'breakfast' | 'rooms' | null>(null);
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
   const shiftRequest = useRef<string | null>(null);
@@ -272,7 +272,7 @@ export default function ReceptionPage() {
   useEffect(() => {
     if (visibleEmployeeId.current !== employee?.id) {
       visibleEmployeeId.current = employee?.id;
-      setDrawer(current => current === 'start' || current === 'end' || current === 'staff' || current === 'departments' || current === 'breakfast' ? null : current);
+      setDrawer(current => current === 'start' || current === 'end' || current === 'staff' || current === 'departments' || current === 'breakfast' || current === 'rooms' ? null : current);
       setFirstReview(false);
       setSecondReview(false);
       setHandoverNote('');
@@ -338,6 +338,10 @@ export default function ReceptionPage() {
   const candidateEvidence = snapshot?.booking_source_evidence;
   const evidenceAge = now && candidateEvidence ? now.getTime() - Date.parse(candidateEvidence.fetched_at) : NaN;
   const bookingEvidence = evidenceAge >= -20_000 && evidenceAge < 120_000 ? candidateEvidence : null;
+  const listCandidate = snapshot?.booking_mirror_list;
+  const listAge = now && listCandidate ? now.getTime() - Date.parse(listCandidate.fetched_at) : NaN;
+  const bookingList = now && listCandidate && listCandidate.business_date === manilaDay(now)
+    && listAge >= -20_000 && listAge < 120_000 ? listCandidate : null;
   const housekeeping = snapshot?.housekeeping;
   const loadedAt = snapshot?.read_at;
   return <main className={styles.page} id="workspace-main" tabIndex={-1}>
@@ -411,6 +415,7 @@ export default function ReceptionPage() {
             Full schedule and live source status unverified.
           </p>
         </>}
+        {bookingList && <button type="button" className={styles.summaryButton} onClick={() => setDrawer('rooms')}>View known rooms &amp; guests ({bookingList.rows.length})</button>}
       </Card>
 
       <Card title="My Shift" icon="shift" actions={<>
@@ -494,6 +499,18 @@ export default function ReceptionPage() {
       <RouteLink href="/">Operations home</RouteLink>
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
+    <Drawer item={drawer === 'rooms' && snapshot ? {} : null} title="Today's known room bookings" onClose={() => setDrawer(null)} showSupplemental={false}>
+      <p>From Accounting's Beds24 records. This is a partial schedule, not live occupancy. Check Beds24 for missing or changed bookings.</p>
+      {!bookingList ? <p>Booking list unavailable. Refresh Operations.</p> : bookingList.rows.length === 0
+        ? <p>No matching mirrored bookings. This does not mean rooms are vacant.</p>
+        : bookingList.rows.map((row, index) => <section key={index} style={{padding: '12px 0', borderBottom:'1px solid var(--border, #e1e5e4)'}}>
+          <h3>{row.unit_name ?? (row.room_name ? row.room_name + ' (unit not confirmed)' : 'Room assignment unavailable')}</h3>
+          {row.unit_name && row.room_name && row.room_name !== row.unit_name && <p>{row.room_name}</p>}
+          <p><strong>{row.guest_name ?? 'Guest name unavailable'}</strong> · {row.guest_count === null ? 'Guest count unavailable' : row.guest_count + ' booked guests'}</p>
+          <p>{row.schedule === 'arrival' ? 'Scheduled arrival' : row.schedule === 'checkout' ? 'Scheduled checkout' : 'Scheduled overnight stay'} · {row.arrival} to {row.departure}</p>
+          <p>{row.mirrored_balance_php === null ? 'Mirror balance unavailable' : 'Beds24 mirror balance: ₱' + row.mirrored_balance_php} · Sync {compactBookingTime(row.mirrored_at, now)}</p>
+        </section>)}
+    </Drawer>
     <Drawer item={drawer === 'breakfast' && snapshot ? {} : null} title="Pending breakfast choices" onClose={() => setDrawer(null)} showSupplemental={false}>
       <ReceptionPendingBreakfastDetails summary={pendingBreakfast} />
     </Drawer>

@@ -127,6 +127,7 @@ async function fixture(page: Page, owner = false) {
     revokeOwnerReview: () => { snapshot = {...snapshot,employee:{...snapshot.employee,role:'staff'},physical_cash_review_available:false}; },
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     replaceShift: () => { snapshot = {...snapshot,work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62}}; },
+    setRoomMirrorList: (list: ReceptionSnapshot["booking_mirror_list"]) => { snapshot = {...snapshot, booking_mirror_list: list}; },
     setSchedule: (schedule: ReceptionSnapshot["booking_schedule"]) => { snapshot = { ...snapshot, booking_schedule: schedule }; },
     scopeProperty: () => { snapshot = {...snapshot,bookings:{last_update_at:null,stale:false,arrivals:null,checkouts:null,property_scope_only:true}}; },
     setBookingEvidence: (evidence: ReceptionSnapshot["booking_source_evidence"]) => { snapshot = { ...snapshot, booking_source_evidence: evidence }; },
@@ -699,4 +700,29 @@ test('owner alone reviews named physical cash observations and loses view on acc
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(review).toHaveCount(0);
   await expect(page.getByText('Opening · PHP 120.01')).toHaveCount(0);
+});
+
+
+test('known rooms and guests render from the partial Accounting mirror and disappear on stale read', async ({ page }) => {
+  const data = await fixture(page);
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  data.setRoomMirrorList({
+    coverage:'partial_booking_mirror', complete_manifest_verified:false,
+    business_date:'2026-12-22', fetched_at:'2026-12-22T00:41:58Z',
+    rows:[{guest_name:'Fictional Guest',room_name:'Garden Suite',unit_name:'Room 5',
+      arrival:'2026-12-22',departure:'2026-12-23',schedule:'arrival',
+      guest_count:2,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:null}],
+  });
+  await page.setViewportSize({width:1536,height:864});
+  await page.goto('/reception');
+  await page.getByRole('button', {name:'View known rooms & guests (1)'}).click();
+  await expect(page.getByRole('heading',{name:'Room 5'})).toBeVisible();
+  await expect(page.getByText('Fictional Guest')).toBeVisible();
+  await expect(page.getByText(/partial schedule, not live occupancy/)).toBeVisible();
+  await expect(page.getByText(/Mirror balance unavailable/)).toBeVisible();
+  data.setRoomMirrorList(null);
+  await page.getByRole('button',{name:'Close details',exact:true}).click();
+  await page.getByRole('button',{name:'Refresh Operations'}).click();
+  await expect(page.getByRole('button',{name:/View known rooms/})).toHaveCount(0);
+  await expect(page.getByText('Fictional Guest')).toHaveCount(0);
 });

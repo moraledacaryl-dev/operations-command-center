@@ -1,0 +1,123 @@
+"""Read a bounded, named-user-only list of existing Accounting mirror records."""
+import json
+import os
+import re
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
+
+import httpx
+
+from ..clock import utc_now
+from ..models import User
+from .reception_source_identity import canonical_staff_id
+
+PATH = "/api/integrations/reception/booking-mirror-list"
+HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+
+
+def _fetch(url: str, key: str):
+    with httpx.Client(timeout=2.0, follow_redirects=False, trust_env=False) as client:
+        with client.stream("GET", url, headers={"X-Reception-Booking-Key": key}) as response:
+            response.raise_for_status()
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                body.extend(chunk)
+                if len(body) > 131072:
+                    raise ValueError("Response too large")
+            return json.loads(body)
+
+
+def _time(value, now):
+    if not isinstance(value, str) or len(value) > 40:
+        raise ValueError("Invalid evidence timestamp")
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None or stamp > now:
+        raise ValueError("Invalid or future evidence timestamp")
+    return stamp.astimezone(timezone.utc)
+
+
+def _canonical_staff_link(db, user_id: int):
+    return canonical_staff_id(db, user_id) is not None
+
+
+def booking_mirror_list(db, user_id: int):
+    if os.getenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_LIST_ENABLED") != "true":
+        return None
+    if os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED") != "true":
+        return None
+    ids = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS", "").split(",")
+    if any(not re.fullmatch(r"[1-9][0-9]{0,9}", item.strip()) for item in ids):
+        return None
+    staff_allowed = user_id in {int(item.strip()) for item in ids} and _canonical_staff_link(db, user_id)
+    owner_id = os.getenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_OWNER_USER_ID", "").strip()
+    owner_allowed = False
+    if (os.getenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_OWNER_ENABLED") == "true"
+            and re.fullmatch(r"[1-9][0-9]{0,9}", owner_id) and user_id == int(owner_id)):
+        owner_allowed = db.query(User.id).filter(User.id == user_id, User.role == "owner",
+                                                 User.is_active.is_(True)).scalar() == user_id
+    if not (staff_allowed or owner_allowed):
+        return None
+    property_id = os.getenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_PROPERTY_ID", "").strip()
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", property_id):
+        return None
+
+    url = os.getenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_LIST_URL", "").strip()
+    allowed_host = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_HOST", "accounting.hiddenoasis.app").strip().lower()
+    key = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "").strip()
+    other_keys = {os.getenv(name, "").strip() for name in ("RECEPTION_ACCOUNTING_CASH_KEY",
+                  "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY", "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY")}
+    if (not HOST.fullmatch(allowed_host) or len(key) < 32 or
+            len(set(key)) < 12 or not re.fullmatch(r"[!-~]+", key) or key.casefold().startswith(("changeme", "replace", "placeholder")) or
+            key in other_keys):
+        return None
+    try:
+        parts = urlsplit(url)
+        loopback = (parts.scheme == "http" and parts.hostname == "127.0.0.1" and parts.port == 8000)
+        if (not loopback or parts.username is not None or
+                parts.password is not None or parts.query or parts.fragment or parts.path != PATH):
+            return None
+        data = _fetch(url, key)
+        now = utc_now()
+
+        today = now.astimezone(ZoneInfo("Asia/Manila")).date().isoformat()
+        if (not isinstance(data, dict) or data.get("coverage") != "partial_booking_mirror"
+                or data.get("complete_manifest_verified") is not False or data.get("business_date") != today
+                or data.get("property_id") != property_id):
+            return None
+        retrieved = _time(data["retrieved_at"], now)
+        if (now - retrieved).total_seconds() > 60 or not isinstance(data["rows"], list) or len(data["rows"]) > 100:
+            return None
+        result = []
+        for row in data["rows"]:
+            if not isinstance(row, dict):
+                return None
+            sanitized = {}
+            for field, limit in (("guest_name", 255), ("room_name", 100), ("unit_name", 100)):
+                value = row[field]
+                if value is not None and (not isinstance(value, str) or not value.isprintable() or len(value) > limit):
+                    return None
+                sanitized[field] = value
+            for field in ("arrival", "departure"):
+                value = row[field]
+                if not isinstance(value, str) or datetime.strptime(value, "%Y-%m-%d").date().isoformat() != value:
+                    return None
+                sanitized[field] = value
+            if not sanitized["arrival"] <= today <= sanitized["departure"] or sanitized["arrival"] >= sanitized["departure"]:
+                return None
+            expected = "arrival" if sanitized["arrival"] == today else "checkout" if sanitized["departure"] == today else "overnight"
+            if row["schedule"] != expected:
+                return None
+            count = row["guest_count"]
+            if count is not None and (type(count) is not int or not 0 <= count <= 200):
+                return None
+            balance = row["mirrored_balance_php"]
+            if balance is not None and (not isinstance(balance, str) or not re.fullmatch(r"-?[0-9]{1,7}\.[0-9]{2}", balance)):
+                return None
+            sanitized.update(schedule=expected, guest_count=count, mirrored_balance_php=balance,
+                             mirrored_at=_time(row["mirrored_at"], now).isoformat())
+            result.append(sanitized)
+        return {"coverage": "partial_booking_mirror", "complete_manifest_verified": False, "business_date": today,
+                "fetched_at": now.isoformat(), "rows": result}
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError, KeyError, UnicodeError, OverflowError):
+        return None

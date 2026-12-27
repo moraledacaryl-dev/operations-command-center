@@ -51,6 +51,13 @@ export type ReceptionSnapshot = {
     checkouts: number | null;
     property_scope_only?: boolean;
   };
+  booking_mirror_list?: {
+    coverage: 'partial_booking_mirror'; complete_manifest_verified: false;
+    business_date: string; fetched_at: string;
+    rows: {guest_name: string | null; room_name: string | null; unit_name: string | null;
+      arrival: string; departure: string; schedule: 'arrival' | 'checkout' | 'overnight';
+      guest_count: number | null; mirrored_at: string; mirrored_balance_php: string | null}[];
+  } | null;
   booking_schedule?: {
     coverage: 'validated_paginated_scheduled_booking_groups';
     business_date: string;

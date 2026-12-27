@@ -14,6 +14,7 @@ from ..integration_models import AccountingRoomBooking
 from ..services.accounting_room_workflow import ACTIVE
 from ..services.reception_accounting import cash_snapshot, drawer_summary
 from ..services.reception_booking_source import booking_source_evidence
+from ..services.reception_booking_mirror_list import booking_mirror_list
 from ..services.reception_breakfast_pending import pending_breakfast
 from ..services.reception_status import pos_summary, staffing
 from ..services.reception_booking_schedule import booking_schedule_snapshot
@@ -110,6 +111,7 @@ def reception(user: models.User = Depends(require_user), db: Session = Depends(g
         "front_desk_id": front_desk_id,
         "bookings": booking_updates(db, now),
         "booking_schedule": schedule,
+        "booking_mirror_list": booking_mirror_list(db, user.id),
         "booking_source_evidence": booking_source_evidence(db, user.id) if schedule is None else None,
         "accounting_cash": cash_snapshot(db, user) if drawer is None else None,
         "accounting_drawer_summary": drawer,
