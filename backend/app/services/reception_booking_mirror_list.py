@@ -116,6 +116,18 @@ def booking_mirror_list(db, user_id: int):
                 return None
             sanitized.update(schedule=expected, guest_count=count, mirrored_balance_php=balance,
                              mirrored_at=_time(row["mirrored_at"], now).isoformat())
+            if os.getenv("RECEPTION_ACCOUNTING_FOLIO_DETAILS_ENABLED") == "true":
+                detail_fields = ("accounting_booking_ref", "accounting_status", "accounting_folio_balance_php")
+                if any(field in row for field in detail_fields):
+                    ref, status, folio_balance = (row[field] for field in detail_fields)
+                    if not isinstance(ref, str) or not re.fullmatch(r"BOOK-[1-9][0-9]{0,15}", ref):
+                        return None
+                    if status not in (None, "confirmed", "checked_in", "checked_out"):
+                        return None
+                    if folio_balance is not None and (not isinstance(folio_balance, str) or not re.fullmatch(r"-?[0-9]{1,7}\\.[0-9]{2}", folio_balance)):
+                        return None
+                    sanitized.update(accounting_booking_ref=ref, accounting_status=status,
+                                     accounting_folio_balance_php=folio_balance)
             result.append(sanitized)
         return {"coverage": "partial_booking_mirror", "complete_manifest_verified": False, "business_date": today,
                 "fetched_at": now.isoformat(), "rows": result}
