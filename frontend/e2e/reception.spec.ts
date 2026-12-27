@@ -10,7 +10,7 @@ const user = {
 };
 
 async function fixture(page: Page, owner = false) {
-  const identity = owner ? {...user,role:"owner",name:"Fictional Owner"} : user;
+  let identity = owner ? {...user,role:"owner",name:"Fictional Owner"} : user;
   let denied = false;
   let outage = false;
   let inventoryOutage = false;
@@ -19,6 +19,9 @@ async function fixture(page: Page, owner = false) {
   let seen = false;
   let completed = false;
   let physicalCashRequests = 0;
+  let failNextClosingCount = false;
+  const closingRequestIds: string[] = [];
+  let endRequests = 0;
   const notice = {
     id: 9, title: 'Check the welcome area', message: 'Review the front desk checklist before arrivals.',
     status: 'Active', expires_at: '2099-12-22T16:00:00Z', urgent: true, due_on: null,
@@ -57,6 +60,13 @@ async function fixture(page: Page, owner = false) {
       expect(payload.amount_php).toBe(payload.kind === 'opening' ? '0.00' : '120.01');
       expect(payload.request_id).toMatch(/^[0-9a-f-]{36}$/);
       physicalCashRequests++;
+      if (payload.kind === 'closing') {
+        closingRequestIds.push(payload.request_id);
+        if (failNextClosingCount) {
+          failNextClosingCount = false;
+          return route.fulfill({status:503,json:{detail:'Synthetic retry required'}});
+        }
+      }
       const record = {id: 90 + physicalCashRequests, kind: payload.kind, status: 'recorded_not_reconciled' as const,
         recorded_at: '2026-12-22T00:42:00Z', property_day: '2026-12-22'};
       snapshot = {...snapshot, physical_cash: {...snapshot.physical_cash!, [payload.kind]: record}};
@@ -72,6 +82,7 @@ async function fixture(page: Page, owner = false) {
       return route.fulfill({json:active});
     }
     if (path === '/api/reception/work-session/61/end') {
+      endRequests++;
       const payload = route.request().postDataJSON();
       expect(payload.expected_employee_id).toBe(user.id);
       expect(payload.tasks_reviewed && payload.handover_reviewed).toBe(true);
@@ -125,6 +136,14 @@ async function fixture(page: Page, owner = false) {
         physical_cash:{session_id:62,drawer_label:'Fictional drawer',available:true,opening:null,closing:null}};
     },
     physicalCashRequests: () => physicalCashRequests,
+    failClosingCountOnce: () => {failNextClosingCount = true;},
+    closingRequestIds: () => [...closingRequestIds],
+    endRequests: () => endRequests,
+    switchEmployee: () => {
+      identity = {...identity,id:42,name:'Fictional Other Reception Employee'};
+      snapshot = {...snapshot,employee:{id:identity.id,name:identity.name,role:identity.role}};
+      return identity;
+    },
     revokeOwnerReview: () => { snapshot = {...snapshot,employee:{...snapshot.employee,role:'staff'},physical_cash_review_available:false}; },
     enableShift: () => { snapshot = {...snapshot,work_session:{active:null,last_session_id:null}}; },
     replaceShift: () => { snapshot = {...snapshot,work_session:{active:{id:62,started_at:'2026-12-22T00:45:00Z',ended_at:null,staff_id_linked:true,handover_recorded:false},last_session_id:62}}; },
@@ -694,6 +713,86 @@ test('physical counts use exact session and never claim Accounting reconciliatio
   expect(size.width).toBeLessThanOrEqual(1536);
   expect(size.height).toBeLessThanOrEqual(864);
 });
+
+// Staff can count cash without re-entering the shift draft; all data and
+// network writes in this scenario are fictional and intercepted by fixture().
+for (const [width,height] of [[1536,864],[390,844]]) {
+  test(`closing cash return keeps same-session checklist and preserves retry at ${width}px`, async ({page}) => {
+    const data = await fixture(page);
+    data.enablePhysicalCash();
+    data.failClosingCountOnce();
+    await page.setViewportSize({width,height});
+    await page.goto('/reception');
+    await page.getByRole('button',{name:'Claim drawer and count opening cash'}).click();
+    await page.getByLabel('Actual cash counted (PHP)').fill('0.00');
+    await page.getByRole('button',{name:'Record actual count'}).click();
+    await expect(page.getByText(/Opening recorded · Closing not recorded/)).toBeVisible();
+    await page.getByRole('button',{name:'End Shift'}).click();
+    await page.getByRole('checkbox',{name:'Reviewed today’s tasks'}).check();
+    await page.getByRole('checkbox',{name:'Reviewed the handover for the next staff member'}).check();
+    await page.getByLabel('Handover note (optional)').fill('Fictional handover');
+    await expect(page.getByRole('button',{name:'Confirm closing'})).toBeDisabled();
+    await page.getByRole('button',{name:'Go to closing cash'}).click();
+    await page.getByRole('button',{name:'Record closing cash'}).click();
+    await page.getByLabel('Actual cash counted (PHP)').fill('120.01');
+    await page.getByRole('button',{name:'Record actual count'}).click();
+    await expect(page.getByRole('alert').filter({hasText:'Could not confirm recording'})).toBeVisible();
+    await page.getByRole('button',{name:'Record actual count'}).click();
+    await expect(page.getByText(/Opening recorded · Closing recorded/)).toBeVisible();
+    expect(data.closingRequestIds()).toHaveLength(2);
+    expect(data.closingRequestIds()[0]).toBe(data.closingRequestIds()[1]);
+    await page.getByRole('button',{name:'End Shift'}).click();
+    const dialog = page.getByRole('dialog',{name:'Close your shift'});
+    await expect(dialog.getByRole('checkbox',{name:'Reviewed today’s tasks'})).toBeChecked();
+    await expect(dialog.getByRole('checkbox',{name:'Reviewed the handover for the next staff member'})).toBeChecked();
+    await expect(dialog.getByLabel('Handover note (optional)')).toHaveValue('Fictional handover');
+    await expect(dialog.getByRole('button',{name:'Confirm closing'})).toBeEnabled();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await dialog.getByRole('button',{name:'Confirm closing'}).click();
+    await expect(page.getByText('Work session closed. Sign out before leaving.')).toBeVisible();
+    expect(data.endRequests()).toBe(1);
+    expect(data.logoutCalls()).toBe(0);
+  });
+}
+
+for (const reset of ['manual dismissal','replacement session','replacement employee']) {
+  test(`suspended closing cash draft is discarded after ${reset}`,async({page})=>{
+    const data=await fixture(page);
+    data.enablePhysicalCash();
+    await page.goto('/reception');
+    await page.getByRole('button',{name:'Claim drawer and count opening cash'}).click();
+    await page.getByLabel('Actual cash counted (PHP)').fill('0.00');
+    await page.getByRole('button',{name:'Record actual count'}).click();
+    await expect(page.getByText(/Opening recorded · Closing not recorded/)).toBeVisible();
+    await page.getByRole('button',{name:'End Shift'}).click();
+    await page.getByRole('checkbox',{name:'Reviewed today’s tasks'}).check();
+    await page.getByLabel('Handover note (optional)').fill('Fictional private draft');
+    await page.getByRole('button',{name:'Go to closing cash'}).click();
+    if (reset === 'manual dismissal') {
+      await page.getByRole('button',{name:'End Shift'}).click();
+      await expect(page.getByLabel('Handover note (optional)')).toHaveValue('Fictional private draft');
+      await page.keyboard.press('Escape');
+    } else if (reset === 'replacement session') {
+      data.replacePhysicalSession();
+      await page.getByRole('button',{name:'Refresh Operations'}).click();
+      await expect(page.getByText(/Started.*8:45/)).toBeVisible();
+    } else {
+      const identity=data.switchEmployee();
+      await page.evaluate(next=>{
+        localStorage.setItem('cc_user',JSON.stringify(next));
+        window.dispatchEvent(new StorageEvent('storage',{key:'cc_user',newValue:JSON.stringify(next)}));
+      },identity);
+      await expect(page.getByText('Fictional Other Reception Employee',{exact:true})).toBeVisible();
+    }
+    await page.getByRole('button',{name:'End Shift'}).click();
+    await expect(page.getByRole('checkbox',{name:'Reviewed today’s tasks'})).not.toBeChecked();
+    await expect(page.getByRole('checkbox',{name:'Reviewed the handover for the next staff member'})).not.toBeChecked();
+    await expect(page.getByLabel('Handover note (optional)')).toHaveValue('');
+    await expect(page.getByRole('button',{name:'Confirm closing'})).toBeDisabled();
+    expect(data.endRequests()).toBe(0);
+    expect(data.logoutCalls()).toBe(0);
+  });
+}
 
 test('stale physical count drawer cannot record into a replacement session', async ({page}) => {
   const data = await fixture(page);

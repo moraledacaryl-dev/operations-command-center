@@ -61,3 +61,16 @@ export function canOpenReception(user: Entity): boolean {
   return ['owner', 'admin', 'manager'].includes(String(user.role).toLowerCase()) ||
     (Array.isArray(user.departments) && user.departments.some((department: Entity) => department.name === 'Front Desk'));
 }
+
+// Dashboard navigation follows existing Operations membership, not a role name
+// from POS or an arbitrary department ID saved on the workstation. This does
+// not grant access; the existing workspace and Reception endpoints authorize.
+export function dashboardPathForUser(user: Entity, selectedDepartmentId: number | null): string {
+  if (['owner', 'admin', 'manager'].includes(String(user.role).toLowerCase())) return '/';
+  const departments = Array.isArray(user.departments) ? user.departments : [];
+  const selected = Number.isSafeInteger(selectedDepartmentId) && selectedDepartmentId! > 0
+    ? departments.find((department: Entity) => Number(department.id) === selectedDepartmentId) : undefined;
+  if (!selected) return landingPathForUser(user);
+  if (selected.name === 'Front Desk' && canOpenReception(user)) return '/reception';
+  return `/departments?dept=${Number(selected.id)}`;
+}

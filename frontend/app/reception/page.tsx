@@ -211,6 +211,9 @@ export default function ReceptionPage() {
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
   const shiftRequest = useRef<string | null>(null);
+  // In-memory only: an intentional visit to the closing count can return
+  // to the exact same named work-session draft, never another staff member.
+  const resumeClosingAfterCash = useRef(false);
   const shiftIntent = useRef<{employeeId:number; mode:'start'|'end'; previousId:number|null; activeId:number|null} | null>(null);
   const [closedShiftNotice, setClosedShiftNotice] = useState(false);
   const [shiftError, setShiftError] = useState('');
@@ -267,6 +270,15 @@ export default function ReceptionPage() {
 
   function openShiftDrawer(mode: 'start' | 'end') {
     if (shiftInFlight.current) return;
+    const previous = shiftIntent.current;
+    const resume = mode === 'end' && resumeClosingAfterCash.current && employee && workSession && activeShift &&
+      previous?.mode === 'end' && previous.employeeId === employee.id &&
+      previous.previousId === workSession.last_session_id && previous.activeId === activeShift.id;
+    resumeClosingAfterCash.current = false;
+    if (resume) {
+      setDrawer('end');
+      return;
+    }
     setFirstReview(false);
     setSecondReview(false);
     setHandoverNote('');
@@ -291,9 +303,36 @@ export default function ReceptionPage() {
       setShiftError('');
       shiftRequest.current = null;
       shiftIntent.current = null;
+      resumeClosingAfterCash.current = false;
       setClosedShiftNotice(false);
     }
   }, [employee?.id]);
+
+  // Discard abandoned cash-return drafts on any identity/session transition,
+  // including an unavailable snapshot. Never retain or submit them to a new
+  // session even if the same staff account later returns.
+  useEffect(() => {
+    const intent = shiftIntent.current;
+    if (resumeClosingAfterCash.current && (!intent ||
+        intent.employeeId !== employee?.id || intent.previousId !== workSession?.last_session_id ||
+        intent.activeId !== (activeShift?.id ?? null))) {
+      resumeClosingAfterCash.current = false;
+      shiftIntent.current = null;
+      setFirstReview(false);
+      setSecondReview(false);
+      setHandoverNote('');
+      setShiftError('');
+    }
+  }, [employee?.id, workSession?.last_session_id, activeShift?.id]);
+
+  function goToClosingCash() {
+    const intent = shiftIntent.current;
+    resumeClosingAfterCash.current = Boolean(intent?.mode === 'end' && employee && workSession && activeShift &&
+      intent.employeeId === employee.id && intent.previousId === workSession.last_session_id &&
+      intent.activeId === activeShift.id);
+    setDrawer(null);
+    window.setTimeout(() => document.getElementById('record-closing-cash')?.focus(), 0);
+  }
 
   async function saveShift() {
     if (!employee || !workSession || !firstReview || !secondReview || shiftInFlight.current || (drawer === 'end' && closingCountPending)) return;
@@ -326,6 +365,7 @@ export default function ReceptionPage() {
       setDrawer(null);
       shiftRequest.current = null;
       shiftIntent.current = null;
+      resumeClosingAfterCash.current = false;
       // Logout revokes all sessions for the account. Never auto-revoke a
       // newer work session from a delayed/retried close in another tab.
       if (mode === 'end' && getStoredUser()?.id === expectedEmployee) setClosedShiftNotice(true);
@@ -530,15 +570,15 @@ export default function ReceptionPage() {
       <p>Room labels and guest details from Accounting. This is a partial booking schedule, not live occupancy. The displayed room label is from Accounting; check Beds24 if a physical assignment has not been verified. Accounting folio balances are local ledger amounts, not Beds24 totals. A missing balance is not zero.</p>
       {!bookingList ? <p>Booking list unavailable. Refresh Operations.</p> : bookingList.rows.length === 0
         ? <p>No matching mirrored bookings. This does not mean rooms are vacant.</p>
-        : bookingList.rows.map((row, index) => <section key={index} style={{padding: '12px 0', borderBottom:'1px solid var(--border, #e1e5e4)'}}>
+        : bookingList.rows.map((row, index) => <section key={index} className={styles.bookingRow}>
           <h3>{row.unit_name ?? row.room_name ?? 'Room assignment unavailable'}</h3>
           {row.unit_name && row.room_name && row.room_name !== row.unit_name && <p className={styles.note}>Accounting room: {row.room_name}</p>}
           <p><strong>{beds24BookingUrl(row.beds24_booking_id) ? <a href={beds24BookingUrl(row.beds24_booking_id)!} target="_blank" rel="noopener noreferrer" aria-label={`Open Beds24 booking for ${row.guest_name ?? 'this guest'}`} style={{color:'var(--accent, #176b57)',textDecoration:'underline'}}>{row.guest_name ?? 'Open booking in Beds24'}</a> : row.guest_name ?? 'Guest name unavailable'}</strong> · {row.guest_count === null ? 'Guest count unavailable' : row.guest_count + ' booked guests'}</p>
           {!beds24BookingUrl(row.beds24_booking_id) && <p><a href={beds24BookingListUrl} target="_blank" rel="noopener noreferrer">Find booking in Beds24 (new tab)</a></p>}
           <p>{row.schedule === 'arrival' ? 'Scheduled arrival' : row.schedule === 'checkout' ? 'Scheduled checkout' : 'Scheduled overnight stay'} · {row.arrival} to {row.departure}</p>
           {row.accounting_booking_ref && <p>{row.accounting_booking_ref}{row.accounting_status && <> · Accounting status: {row.accounting_status.replaceAll('_', ' ')}</>}</p>}
-          {row.accounting_folio_balance_php !== undefined && <p><strong>{row.accounting_folio_balance_php === null ? 'Accounting folio balance unavailable' : 'Accounting folio balance: ₱' + row.accounting_folio_balance_php}</strong></p>}
-          {(row.accounting_folio_balance_php === undefined || row.mirrored_balance_php !== null) && <p>{row.mirrored_balance_php === null ? 'Mirror balance unavailable (no verified PHP balance)' : 'Beds24 mirror balance: ₱' + row.mirrored_balance_php}</p>}
+          {row.accounting_folio_balance_php !== undefined && <p><strong>{row.accounting_folio_balance_php === null ? 'Accounting folio balance unavailable' : 'Accounting folio balance: ' + drawerAmount(row.accounting_folio_balance_php)}</strong></p>}
+          {(row.accounting_folio_balance_php === undefined || row.mirrored_balance_php !== null) && <p>{row.mirrored_balance_php === null ? 'Mirror balance unavailable (no verified PHP balance)' : 'Beds24 mirror balance: ' + drawerAmount(row.mirrored_balance_php)}</p>}
           <p>Booking sync {compactBookingTime(row.mirrored_at, now)}</p>
         </section>)}
     </Drawer>
@@ -555,7 +595,7 @@ export default function ReceptionPage() {
       {employee?.role === 'owner' && <RouteLink href="/owner-notices">Publish and review notices</RouteLink>}
       <OwnerNoticeInbox {...ownerInbox} />
     </Drawer>
-    <Drawer item={(drawer === 'start' || drawer === 'end') && snapshot ? {} : null} title={drawer === 'start' ? 'Open your shift' : 'Close your shift'} onClose={() => { if (!shiftSubmitting) setDrawer(null); }} showSupplemental={false}>
+    <Drawer item={(drawer === 'start' || drawer === 'end') && snapshot ? {} : null} title={drawer === 'start' ? 'Open your shift' : 'Close your shift'} onClose={() => { if (!shiftSubmitting) { resumeClosingAfterCash.current = false; setDrawer(null); } }} showSupplemental={false}>
       <div className={styles.checklist}>
         {workSession ? <>
           <p>Record your Operations work session. This does not clock payroll or confirm Accounting cash.</p>
@@ -563,7 +603,7 @@ export default function ReceptionPage() {
           <label><input type="checkbox" checked={secondReview} disabled={shiftSubmitting} onChange={e => setSecondReview(e.target.checked)} /> {drawer === 'start' ? 'Reviewed today’s arrivals and priorities' : 'Reviewed the handover for the next staff member'}</label>
           {drawer === 'end' && <label>Handover note (optional)<textarea maxLength={2000} value={handoverNote} disabled={shiftSubmitting} onChange={e => setHandoverNote(e.target.value)} /></label>}
           <p className={styles.note}>Physical counts are separate from Accounting reconciliation. Complete the assigned Accounting workflow separately.</p>
-          {drawer === 'end' && closingCountPending && <p role="status">Record closing cash under Daily Transactions before ending drawer custody. <button type="button" className="btn secondary" onClick={() => { setDrawer(null); window.setTimeout(() => document.getElementById('record-closing-cash')?.focus(), 0); }}>Go to closing cash</button></p>}
+          {drawer === 'end' && closingCountPending && <p role="status">Record closing cash under Daily Transactions. Return to End Shift; your checklist stays here for this session. <button type="button" className="btn secondary" onClick={goToClosingCash}>Go to closing cash</button></p>}
           {shiftError && <p role="alert">{shiftError}</p>}
           <button type="button" className="btn primary" disabled={shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? (!activeShift || closingCountPending) : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Confirm closing'}</button>
         </> : <>
