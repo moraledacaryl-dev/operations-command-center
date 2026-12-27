@@ -78,7 +78,7 @@ export type ReceptionSnapshot = {
     latest_mapped_error_attempt_at: string | null;
     fetched_at: string;
   } | null;
-  work_session?: { active: ReceptionWorkSession | null; last_session_id: number | null } | null;
+  work_session?: { active: ReceptionWorkSession | null; last_session_id: number | null; unresolved_due_tasks?: number } | null;
   pending_breakfast?: ReceptionPendingBreakfast | null;
   pos_summary?: ReceptionPosSummary | null;
   staffing?: ReceptionStaffing | null;
