@@ -56,7 +56,9 @@ export type ReceptionSnapshot = {
     business_date: string; fetched_at: string;
     rows: {guest_name: string | null; room_name: string | null; unit_name: string | null;
       arrival: string; departure: string; schedule: 'arrival' | 'checkout' | 'overnight';
-      guest_count: number | null; mirrored_at: string; mirrored_balance_php: string | null}[];
+      guest_count: number | null; mirrored_at: string; mirrored_balance_php: string | null;
+      accounting_booking_ref?: string; accounting_status?: 'confirmed' | 'checked_in' | 'checked_out' | null;
+      accounting_folio_balance_php?: string | null}[];
   } | null;
   booking_schedule?: {
     coverage: 'validated_paginated_scheduled_booking_groups';
