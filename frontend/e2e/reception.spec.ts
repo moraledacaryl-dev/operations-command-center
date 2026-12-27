@@ -171,12 +171,12 @@ test('six cards fit at 100% and 125% with real Operations links and return navig
   }
   await page.getByRole('link', { name: 'Open My Work' }).click();
   await expect(page).toHaveURL(/\/my-work$/);
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Reception', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard', exact: true }).click();
   await expect(page).toHaveURL(/\/reception$/);
   await page.getByRole('link', { name: 'Room readiness' }).click();
   await expect(page).toHaveURL(/\/housekeeping$/);
   await expect(page.getByRole('heading', { name: 'Room cleaning' })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Reception', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Reception Command Center' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -712,10 +712,10 @@ test('known rooms and guests render from the partial Accounting mirror and disap
     rows:[{guest_name:'Fictional Guest',room_name:'Garden Suite',unit_name:'Room 5',
       arrival:'2026-12-22',departure:'2026-12-23',schedule:'arrival',
       guest_count:2,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:null,
-      accounting_booking_ref:'BOOK-123',accounting_status:'checked_in',accounting_folio_balance_php:'750.00'},
+      accounting_booking_ref:'BOOK-123',accounting_status:'checked_in',accounting_folio_balance_php:'750.00',beds24_booking_id:'987654321'},
       {guest_name:'Fictional Checkout',room_name:'Garden Suite',unit_name:null,
       arrival:'2026-12-21',departure:'2026-12-22',schedule:'checkout',
-      guest_count:1,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:'250.00'},
+      guest_count:1,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:'250.00',beds24_booking_id:'987654321&bad=1'},
       {guest_name:'Fictional Overnight',room_name:null,unit_name:null,
       arrival:'2026-12-21',departure:'2026-12-23',schedule:'overnight',
       guest_count:1,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:null}],
@@ -743,13 +743,20 @@ test('known rooms and guests render from the partial Accounting mirror and disap
   await page.getByRole('button', {name:'View known rooms & guests (3)'}).click();
   await expect(page.getByRole('heading',{name:'Room 5'})).toBeVisible();
   await expect(page.getByText('Fictional Guest')).toBeVisible();
-  await expect(page.getByText(/partial schedule, not live occupancy/)).toBeVisible();
+  const bookingLink = page.getByRole('link',{name:'Open Beds24 booking for Fictional Guest'});
+  await expect(bookingLink).toHaveAttribute('href','https://beds24.com/control2.php?ajax=bookedit&id=987654321&tab=1');
+  await expect(bookingLink).toHaveAttribute('target','_blank');
+  await expect(bookingLink).toHaveAttribute('rel','noopener noreferrer');
+  await expect(page.getByRole('link',{name:'Open Beds24 booking for Fictional Checkout'})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'Find booking in Beds24 (new tab)'})).toHaveCount(2);
+  await expect(page.getByRole('link',{name:'Find booking in Beds24 (new tab)'}).first()).toHaveAttribute('href','https://beds24.com/control3.php?pagetype=bookingslist');
+  await expect(page.getByText(/partial booking schedule, not live occupancy/)).toBeVisible();
   await expect(page.getByText(/Mirror balance unavailable/)).toHaveCount(1);
   await expect(page.getByText('Accounting folio balance: ₱750.00')).toBeVisible();
   await expect(page.getByText(/BOOK-123 · Accounting status: checked in/)).toBeVisible();
   await expect(page.getByText(/Beds24 mirror balance: ₱250.00/)).toBeVisible();
   await expect(page.getByRole('heading',{name:'Garden Suite',exact:true})).toBeVisible();
-  await expect(page.getByText('Room label from Accounting · Physical room assignment not verified')).toBeVisible();
+  await expect(page.getByText(/check Beds24 if a physical assignment has not been verified/)).toBeVisible();
   await expect(page.getByText('unit not confirmed',{exact:false})).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'Room assignment unavailable'})).toBeVisible();
   data.setRoomMirrorList(null);
