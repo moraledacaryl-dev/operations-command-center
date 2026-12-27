@@ -211,3 +211,21 @@
   .cardActions .route { min-height: 1.75rem; }
   .caption { margin-bottom: .35rem; }
 }
+
+/* Long guest names and exact currency values remain readable inside the
+   existing drawer and six-panel dashboard without widening the route. */
+.bookingRow { min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--border, #e1e5e4); overflow-wrap: anywhere; }
+.drawerRows .line dd { overflow-wrap: anywhere; }
+@media (min-width: 951px) { .headerInfo { max-width: min(33vw, 24rem); } }
+
+/* At effective 125% scale, preserve the complete header and exact currency
+   text. Allocate the pair display more width and reclaim only whitespace. */
+@media (min-width: 1050px) and (min-height: 760px) and (max-height: 950px) {
+  .page { gap: .6rem; padding-block: .7rem; }
+  .header { gap: clamp(.65rem, 1.2vw, 1.25rem); padding-block: .82rem; }
+  .grid { gap: .8rem; }
+  .card { gap: .47rem; padding-block: .65rem; }
+  .drawerRows .line { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: .4rem; padding-block: .11rem; }
+  .drawerNote { margin-top: .25rem; }
+  .drawerRows .line dd { font-size: .82rem; line-height: 1.25; overflow-wrap: anywhere; }
+}
