@@ -17,3 +17,7 @@ Do not grant broad permissions, change accounts, enable flags, set keys or deplo
 * All three Operations projections: verified named Operations-to-canonical Staff ID crosswalk; existing safeguards stay in force. Do not touch Staff & Payroll.
 
 Test in isolated staging with fictional records, first owner then allowlisted named Front Desk; verify actual heading, URL, login/access-denied behavior, original Reception tab remains open, revocation and no financial writes. Report owner and Front Desk separately. Production activation requires protected review and separate authorization.
+
+## Protected release wiring
+
+The production script previously sourced the service environment only after the frontend build. Its candidate fix reads only the three public literal boolean Reception switches before building, without sourcing or executing the service environment at this stage, keeps all unset values false, rejects invalid values, and passes the explicit public assignments to the frontend verification/build process. No service credential is added to that process. The effective public switches are saved inside the immutable release artifact. A same-SHA release with a missing or different switch manifest is rejected before rebuilding or activation; use a new certified release to change flags. This is release-script code only, not permission to run it or enable anything. Continue to verify named accounts, scoped source access and the companion Accounting release first.

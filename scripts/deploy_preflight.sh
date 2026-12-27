@@ -108,3 +108,44 @@ PYASSET
   fi
   echo "PASS | immutable release import, frontend runtime and asset readable by Operations service account"
 )
+
+# Extract only the three independently approved public frontend switches.
+# Do not source/execute the service environment twice or export its contents
+# to npm. Accept explicit single-line literal booleans only. Never print
+# secret values or unrelated configuration; absent values default false.
+operations_reception_build_flags() {
+  /usr/bin/python3 - "$1" <<'PY'
+import pathlib
+import re
+import sys
+
+flags = (
+    'NEXT_PUBLIC_RECEPTION_POS_BREAKFAST_LINK_ENABLED',
+    'NEXT_PUBLIC_RECEPTION_POS_TICKETS_LINK_ENABLED',
+    'NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED',
+)
+flag_names = '|'.join(flags)
+assignment = re.compile(r'^\s*(?:export[ \t]+)?(' + flag_names + r')=(.*)$')
+possible_flag = re.compile(r'^\s*(?:export[ \t]+)?(' + flag_names + r')\b')
+literal = re.compile(r"""^(?:(true|false)|'(true|false)'|"(true|false)")(?:[ \t]+#.*)?[ \t]*$""")
+values = {}
+try:
+    with pathlib.Path(sys.argv[1]).open(encoding='utf-8') as config:
+        for line in config:
+            line = line.rstrip('\r\n')
+            match = assignment.fullmatch(line)
+            if not match:
+                if possible_flag.match(line):
+                    sys.exit('ERROR | malformed Reception build flag assignment')
+                continue
+            key, raw = match.groups()
+            parsed = literal.fullmatch(raw)
+            if not parsed or key in values:
+                sys.exit(f'ERROR | invalid boolean Reception build flag or duplicate: {key}')
+            values[key] = next(value for value in parsed.groups() if value is not None)
+except (OSError, UnicodeError):
+    sys.exit('ERROR | cannot read Reception build flags from the deployment environment')
+for flag in flags:
+    print(f'{flag}={values.get(flag, "false")}')
+PY
+}
