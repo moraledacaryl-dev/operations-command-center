@@ -23,7 +23,7 @@ const receptionBeds24Url = process.env.NEXT_PUBLIC_RECEPTION_BEDS24_LINK_ENABLED
 // the fixed host URL only from a validated canonical provider ID, never an
 // Accounting BOOK- reference, guest name, OTA reference or supplied URL.
 function beds24BookingUrl(id?: string) {
-  return typeof id === 'string' && /^[1-9][0-9]{0,19}$/.test(id) ? `https://beds24.com/control2.php?ajax=bookedit&id=${id}&tab=1` : null;
+  return typeof id === 'string' && id === id.trim() && /^[1-9][0-9]{0,19}$/.test(id) ? `https://beds24.com/control2.php?ajax=bookedit&id=${id}&tab=1` : null;
 }
 const beds24BookingListUrl = 'https://beds24.com/control3.php?pagetype=bookingslist';
 const receptionAccountingUrl = process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL : undefined;
