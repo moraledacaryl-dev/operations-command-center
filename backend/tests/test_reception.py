@@ -548,20 +548,26 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_PROPERTY_ID", "253718")
     monkeypatch.setattr(service, "utc_now", lambda: NOW)
     calls = []
+    folio_balance = "750.00"
     def fetch(url, key):
         calls.append(url)
         return {"coverage":"partial_booking_mirror","complete_manifest_verified":False,"property_id":"253718",
                 "business_date":"2026-11-03","retrieved_at":NOW.isoformat(),
                 "rows":[{"guest_name":"Fictional Guest","room_name":"Suite","unit_name":"Room 5",
                          "arrival":"2026-11-03","departure":"2026-11-04","schedule":"arrival",
-                         "guest_count":2,"mirrored_balance_php":None,"mirrored_at":NOW.isoformat()}]}
+                         "guest_count":2,"mirrored_balance_php":None,"mirrored_at":NOW.isoformat(),
+                         "accounting_booking_ref":"BOOK-123","accounting_status":"checked_in",
+                         "accounting_folio_balance_php":folio_balance, "private_note":"must not forward"}]}
     monkeypatch.setattr(service,"_fetch",fetch)
     sign_in(client,1)
     assert client.get("/api/reception").json()["booking_mirror_list"] is None
     with session() as db:
         db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="101", status="active"))
         db.commit()
-    assert client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]["guest_name"] == "Fictional Guest"
+    row = client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]
+    assert row["guest_name"] == "Fictional Guest"
+    assert "accounting_folio_balance_php" not in row
+    assert "private_note" not in row
     sign_in(client,2)
     assert client.get("/api/reception?employee_id=1").json()["booking_mirror_list"] is None
     sign_in(client,3)
@@ -575,7 +581,13 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
     assert client.get("/api/reception").json()["booking_mirror_list"] is None
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_OWNER_ENABLED", "true")
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_OWNER_USER_ID", "2")
-    assert client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]["unit_name"] == "Room 5"
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_FOLIO_DETAILS_ENABLED", "true")
+    row = client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]
+    assert row["unit_name"] == "Room 5"
+    assert row["accounting_booking_ref"] == "BOOK-123"
+    assert row["accounting_status"] == "checked_in"
+    assert row["accounting_folio_balance_php"] == "750.00"
+    assert "private_note" not in row
     with session() as db:
         db.query(models.User).filter_by(id=2).one().role = "manager"
         db.commit()
@@ -584,3 +596,9 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
     sign_in(client,2)
     assert client.get("/api/reception").json()["booking_mirror_list"] is None
     assert len(calls) == 2
+    sign_in(client, 1)
+    folio_balance = "USD 750.00"
+    row = client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]
+    assert row["guest_name"] == "Fictional Guest"
+    assert "accounting_folio_balance_php" not in row
+    assert "accounting_booking_ref" not in row

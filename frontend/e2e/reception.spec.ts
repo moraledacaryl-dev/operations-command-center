@@ -711,18 +711,50 @@ test('known rooms and guests render from the partial Accounting mirror and disap
     business_date:'2026-12-22', fetched_at:'2026-12-22T00:41:58Z',
     rows:[{guest_name:'Fictional Guest',room_name:'Garden Suite',unit_name:'Room 5',
       arrival:'2026-12-22',departure:'2026-12-23',schedule:'arrival',
-      guest_count:2,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:null}],
+      guest_count:2,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:null,
+      accounting_booking_ref:'BOOK-123',accounting_status:'checked_in',accounting_folio_balance_php:'750.00'},
+      {guest_name:'Fictional Checkout',room_name:'Garden Suite',unit_name:null,
+      arrival:'2026-12-21',departure:'2026-12-22',schedule:'checkout',
+      guest_count:1,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:'250.00'},
+      {guest_name:'Fictional Overnight',room_name:null,unit_name:null,
+      arrival:'2026-12-21',departure:'2026-12-23',schedule:'overnight',
+      guest_count:1,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:null}],
   });
   await page.setViewportSize({width:1536,height:864});
   await page.goto('/reception');
-  await page.getByRole('button', {name:'View known rooms & guests (1)'}).click();
+  await expect(page.getByText('Known Accounting bookings · partial schedule')).toBeVisible();
+  await expect(page.getByText('Known scheduled arrivals')).toBeVisible();
+  await expect(page.getByText('Known scheduled checkouts')).toBeVisible();
+  await expect(page.getByText('Known overnight groups')).toBeVisible();
+  for (const label of ['Known scheduled arrivals','Known scheduled checkouts','Known overnight groups']) {
+    await expect(page.getByText(label, {exact:true}).locator('..').locator('dd')).toHaveText('1');
+  }
+  for (const [width,height] of [[1920,1080],[1536,864]]) {
+    await page.setViewportSize({width,height});
+    const layout = await page.evaluate(() => ({
+      width: document.documentElement.scrollWidth,
+      height: document.documentElement.scrollHeight,
+    }));
+    expect(layout.width).toBeLessThanOrEqual(width);
+    expect(layout.height).toBeLessThanOrEqual(height);
+  }
+  await expect(page.getByText('Actual arrivals, departures and in-house guests unverified.', {exact:false})).toBeVisible();
+  await expect(page.getByText('Reported arrivals',{exact:true})).toHaveCount(0);
+  await page.getByRole('button', {name:'View known rooms & guests (3)'}).click();
   await expect(page.getByRole('heading',{name:'Room 5'})).toBeVisible();
   await expect(page.getByText('Fictional Guest')).toBeVisible();
   await expect(page.getByText(/partial schedule, not live occupancy/)).toBeVisible();
-  await expect(page.getByText(/Mirror balance unavailable/)).toBeVisible();
+  await expect(page.getByText(/Mirror balance unavailable/)).toHaveCount(1);
+  await expect(page.getByText('Accounting folio balance: ₱750.00')).toBeVisible();
+  await expect(page.getByText(/BOOK-123 · Accounting status: checked in/)).toBeVisible();
+  await expect(page.getByText(/Beds24 mirror balance: ₱250.00/)).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Garden Suite (unit not confirmed)'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Room assignment unavailable'})).toBeVisible();
   data.setRoomMirrorList(null);
   await page.getByRole('button',{name:'Close details',exact:true}).click();
   await page.getByRole('button',{name:'Refresh Operations'}).click();
   await expect(page.getByRole('button',{name:/View known rooms/})).toHaveCount(0);
   await expect(page.getByText('Fictional Guest')).toHaveCount(0);
+  await expect(page.getByText('Known Accounting bookings · partial schedule')).toHaveCount(0);
+  await expect(page.getByText('Reported arrivals',{exact:true})).toBeVisible();
 });
