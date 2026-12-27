@@ -500,7 +500,7 @@ export default function ReceptionPage() {
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
     <Drawer item={drawer === 'rooms' && snapshot ? {} : null} title="Today's known room bookings" onClose={() => setDrawer(null)} showSupplemental={false}>
-      <p>From Accounting's Beds24 records. This is a partial schedule, not live occupancy. Check Beds24 for missing or changed bookings.</p>
+      <p>From Accounting&apos;s Beds24 records. This is a partial schedule, not live occupancy. Check Beds24 for missing or changed bookings.</p>
       {!bookingList ? <p>Booking list unavailable. Refresh Operations.</p> : bookingList.rows.length === 0
         ? <p>No matching mirrored bookings. This does not mean rooms are vacant.</p>
         : bookingList.rows.map((row, index) => <section key={index} style={{padding: '12px 0', borderBottom:'1px solid var(--border, #e1e5e4)'}}>
