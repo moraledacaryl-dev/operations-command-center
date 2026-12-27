@@ -1,5 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { ReceptionSnapshot } from '../lib/reception';
+import fs from 'node:fs';
+
+async function screenshot(page:Page,name:string) {
+  const dir=process.env.ROLE_DASHBOARD_SCREENSHOTS;
+  if(!dir)return;
+  fs.mkdirSync(dir,{recursive:true});
+  await page.screenshot({path:`${dir}/${name}.png`});
+}
 
 type Department = {id:number;name:string;is_primary:boolean};
 const kitchen: Department = { id: 11, name: 'Kitchen', is_primary: true };
@@ -216,6 +224,7 @@ test('Long named identity and department fit both desktop scales, tablet and mob
   await expect(page.getByRole('heading',{name:longDept.name,exact:true})).toBeVisible();
   for(const [width,height] of [[1920,1080],[1536,864],[1024,768],[768,1024]]) {
     await expectNoOverflow(page,width,height);
+    await screenshot(page,`role-workspace-${width}x${height}`);
   }
   await page.setViewportSize({width:390,height:844});
   const quick=page.getByRole('navigation',{name:'Quick navigation'});
@@ -227,6 +236,7 @@ test('Long named identity and department fit both desktop scales, tablet and mob
   await expect(menu(page).getByRole('link',{name:'Today',exact:true})).toBeVisible();
   await expect(selector(page)).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await screenshot(page,'role-mobile-menu-390x844');
   await page.keyboard.press('Escape');
   await expect(quick.getByRole('link',{name:'Dashboard',exact:true})).toBeVisible();
 });
@@ -266,6 +276,7 @@ test('Reception stress: long guest and room names, precise peso, unavailable val
     expect(sizes.height,JSON.stringify(sizes)).toBeLessThanOrEqual(height);
     expect(sizes.cards).toHaveLength(6);
     for(const card of sizes.cards){expect(card.overflow,card.name).toBeLessThanOrEqual(1);expect(card.bottom,card.name).toBeLessThanOrEqual(height);}
+    await screenshot(page,`reception-stress-${width}x${height}`);
     await page.getByRole('button',{name:'View known rooms & guests (2)'}).click();
     const booking=page.getByRole('link',{name:`Open Beds24 booking for ${guestName}`});
     await expect(booking).toHaveAttribute('href','https://beds24.com/control2.php?ajax=bookedit&id=987654321&tab=1');
@@ -278,6 +289,7 @@ test('Reception stress: long guest and room names, precise peso, unavailable val
     const drawer=page.getByRole('dialog',{name:"Today's known room bookings"});
     const dimensions=await drawer.evaluate(node=>({scroll:node.scrollWidth,width:node.clientWidth}));
     expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width+1);
+    await screenshot(page,`reception-booking-drawer-${width}x${height}`);
     await page.getByRole('button',{name:'Close details',exact:true}).click();
   }
   snapshot={...snapshot,booking_mirror_list:null,accounting_drawer_summary:null,bookings:{last_update_at:null,stale:true,arrivals:null,checkouts:null}};
