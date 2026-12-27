@@ -535,3 +535,52 @@ def test_property_scope_never_displays_unscoped_mirror_counts(monkeypatch):
         assert result == {"last_update_at": None, "stale": False, "arrivals": None, "checkouts": None, "property_scope_only": True}
         db.query.assert_not_called()
         monkeypatch.delenv(flag)
+
+
+def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
+    from app.services import reception_booking_mirror_list as service
+    client, session = workspace
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_ENABLED", "true")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_USER_IDS", "1")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "fictional-unique-evidence-service-key-6672")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_LIST_URL", "http://127.0.0.1:8000/api/integrations/reception/booking-mirror-list")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_LIST_ENABLED", "true")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_PROPERTY_ID", "253718")
+    monkeypatch.setattr(service, "utc_now", lambda: NOW)
+    calls = []
+    def fetch(url, key):
+        calls.append(url)
+        return {"coverage":"partial_booking_mirror","complete_manifest_verified":False,"property_id":"253718",
+                "business_date":"2026-11-03","retrieved_at":NOW.isoformat(),
+                "rows":[{"guest_name":"Fictional Guest","room_name":"Suite","unit_name":"Room 5",
+                         "arrival":"2026-11-03","departure":"2026-11-04","schedule":"arrival",
+                         "guest_count":2,"mirrored_balance_php":None,"mirrored_at":NOW.isoformat()}]}
+    monkeypatch.setattr(service,"_fetch",fetch)
+    sign_in(client,1)
+    assert client.get("/api/reception").json()["booking_mirror_list"] is None
+    with session() as db:
+        db.add(ExternalUserIdentity(user_id=1, source_app="hidden_oasis_staff_payroll", external_user_id="101", status="active"))
+        db.commit()
+    assert client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]["guest_name"] == "Fictional Guest"
+    sign_in(client,2)
+    assert client.get("/api/reception?employee_id=1").json()["booking_mirror_list"] is None
+    sign_in(client,3)
+    assert client.get("/api/reception").status_code == 403
+    assert len(calls) == 1
+    # Owner access is a separate exact ID and role gate, not generic manager access.
+    with session() as db:
+        db.query(models.User).filter_by(id=2).one().role = "owner"
+        db.commit()
+    sign_in(client,2)
+    assert client.get("/api/reception").json()["booking_mirror_list"] is None
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_OWNER_ENABLED", "true")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_OWNER_USER_ID", "2")
+    assert client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]["unit_name"] == "Room 5"
+    with session() as db:
+        db.query(models.User).filter_by(id=2).one().role = "manager"
+        db.commit()
+    assert client.get("/api/reception").status_code == 401
+    client.cookies.clear()
+    sign_in(client,2)
+    assert client.get("/api/reception").json()["booking_mirror_list"] is None
+    assert len(calls) == 2
