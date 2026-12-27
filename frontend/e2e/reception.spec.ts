@@ -746,7 +746,7 @@ test('end shift requires a handover note only when unresolved due tasks exist', 
   await expect(page.getByText('2 unresolved due tasks.',{exact:false})).toBeVisible();
   const confirm = page.getByRole('button',{name:'Confirm closing'});
   await expect(confirm).toBeDisabled();
-  await page.getByLabel('Handover note (required)').fill('Fictional next shift action');
+  await page.getByLabel('Handover note (required)').fill('Fictional handover');
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(page.getByText('Work session closed. Sign out before leaving.')).toBeVisible();
