@@ -60,3 +60,19 @@ The restore tool validates the actual backed-up revision and reports whether
 application migrations are still required in the isolated restored environment.
 Never downgrade production to test this. Scheduled snapshots are taken after
 activation and retain the current application schema revision.
+
+
+## Proposed immutable uploads content reuse (disabled by default)
+
+The ordinary hourly job still creates and validates each database dump and a fresh uploads tar.gz. An explicit operator-only `--deduplicate-upload-archives` flag can reuse exact bytes of the newly generated uploads archive after full SHA256 comparison. The installed timer/service is unchanged and this flag is **not activated** by a release. Database dumps, existing scheduled/deployment snapshots, configuration, metadata, checksum sidecars and recovery paths are never edited or pruned by this feature.
+
+For each new content hash, two separately allocated regular-file inodes in a private, same-filesystem content store are verified. The newer scheduled snapshot retains its own original manifest, absolute upload path and checksum; only its newly generated, unpublished archive path can become a verified hardlink alias. A mismatched or missing existing replica is never overwritten: the new snapshot stays independent, then follows the normal canonical backup audit. The incomplete alias has its original inode preserved until the replacement passes checksum and pair validation. The archived file inode timestamp may be shared, while the manifest retains the distinct actual snapshot time. No historical archive aliases are introduced by this flag.
+
+Two local inodes are **not** independent failure domains: a disk/server failure can lose both. Before activation, verify independent encrypted offsite recovery and conduct an isolated recovery drill using both local content replicas, including the ordinary offsite uploader's exact path/checksum verification. Retain the existing backup history and owner-approved hourly schedule.
+
+### Review and rollback
+
+- CI: synthetic identical and distinct archives; two distinct inode replicas, exact checksum and private modes, no historical edits; rejected symlinks, missing/corrupted replicas, normal default-off flow and canonical scheduled recovery audit. Inspect the full existing backup/offsite tests too.
+- Production preflight (separate owner approval): ensure enough physical disk for the first second replica; match exact source/runtime pins and exclusive backup lock. Confirm origin archive immutable, verify all existing genuine recovery points and offsite recovery evidence. Enable only the optional flag through an approved unit change, not by changing retention or editing manifests.
+- After first pilot snapshot: verify two independent local inodes, canonical checksum and both archive indexes, actual isolated restore and offsite independent recovery from the new snapshot. Confirm the previous snapshots and latest recovery pointer remain valid.
+- Rollback: remove the optional flag and run ordinary verified hourly backups. Every existing snapshot pathname still opens its original exact bytes. Keep all content store files and links; do not prune/delete them during rollback. If independent archive materialization is separately required, copy a verified replica into a private new sibling, validate its digest and atomically replace only that path while retaining another independent copy. No automated historical migration is part of this flag.
