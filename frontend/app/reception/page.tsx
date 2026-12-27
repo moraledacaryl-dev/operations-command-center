@@ -515,7 +515,7 @@ export default function ReceptionPage() {
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
     <Drawer item={drawer === 'rooms' && snapshot ? {} : null} title="Today's known room bookings" onClose={() => setDrawer(null)} showSupplemental={false}>
-      <p>From Accounting&apos;s Beds24 records. This is a partial schedule, not live occupancy. Check Beds24 for missing or changed bookings. A room type is not a confirmed physical unit. A missing balance is not zero.</p>
+      <p>From Accounting&apos;s Beds24 records. This is a partial schedule, not live occupancy. Check Beds24 for missing or changed bookings. A room type is not a confirmed physical unit. Accounting folio balances are local ledger amounts, not Beds24 totals. A missing balance is not zero.</p>
       {!bookingList ? <p>Booking list unavailable. Refresh Operations.</p> : bookingList.rows.length === 0
         ? <p>No matching mirrored bookings. This does not mean rooms are vacant.</p>
         : bookingList.rows.map((row, index) => <section key={index} style={{padding: '12px 0', borderBottom:'1px solid var(--border, #e1e5e4)'}}>
@@ -523,7 +523,10 @@ export default function ReceptionPage() {
           {row.unit_name && row.room_name && row.room_name !== row.unit_name && <p>{row.room_name}</p>}
           <p><strong>{row.guest_name ?? 'Guest name unavailable'}</strong> · {row.guest_count === null ? 'Guest count unavailable' : row.guest_count + ' booked guests'}</p>
           <p>{row.schedule === 'arrival' ? 'Scheduled arrival' : row.schedule === 'checkout' ? 'Scheduled checkout' : 'Scheduled overnight stay'} · {row.arrival} to {row.departure}</p>
-          <p>{row.mirrored_balance_php === null ? 'Mirror balance unavailable (no verified PHP balance)' : 'Beds24 mirror balance: ₱' + row.mirrored_balance_php} · Sync {compactBookingTime(row.mirrored_at, now)}</p>
+          {row.accounting_booking_ref && <p>{row.accounting_booking_ref}{row.accounting_status && <> · Accounting status: {row.accounting_status.replaceAll('_', ' ')}</>}</p>}
+          {row.accounting_folio_balance_php !== undefined && <p><strong>{row.accounting_folio_balance_php === null ? 'Accounting folio balance unavailable' : 'Accounting folio balance: ₱' + row.accounting_folio_balance_php}</strong></p>}
+          {(row.accounting_folio_balance_php === undefined || row.mirrored_balance_php !== null) && <p>{row.mirrored_balance_php === null ? 'Mirror balance unavailable (no verified PHP balance)' : 'Beds24 mirror balance: ₱' + row.mirrored_balance_php}</p>}
+          <p>Booking sync {compactBookingTime(row.mirrored_at, now)}</p>
         </section>)}
     </Drawer>
     <Drawer item={drawer === 'breakfast' && snapshot ? {} : null} title="Pending breakfast choices" onClose={() => setDrawer(null)} showSupplemental={false}>
