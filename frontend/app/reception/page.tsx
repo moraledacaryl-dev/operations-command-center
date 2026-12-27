@@ -207,6 +207,8 @@ export default function ReceptionPage() {
   const [handoverNote, setHandoverNote] = useState('');
   const workSession = snapshot?.work_session;
   const activeShift = workSession?.active;
+  const unresolvedDueTasks = workSession?.unresolved_due_tasks ?? 0;
+  const handoverRequired = Boolean(activeShift && unresolvedDueTasks > 0);
   const physicalCash = snapshot?.physical_cash;
   const closingCountPending = Boolean(physicalCash?.available && physicalCash.opening && !physicalCash.closing);
   const openingCountPending = Boolean(activeShift && physicalCash?.available && !physicalCash.opening);
@@ -284,7 +286,7 @@ export default function ReceptionPage() {
   }, [employee?.id]);
 
   async function saveShift() {
-    if (!employee || !workSession || !firstReview || !secondReview || shiftInFlight.current || (drawer === 'end' && closingCountPending)) return;
+    if (!employee || !workSession || !firstReview || !secondReview || shiftInFlight.current || (drawer === 'end' && (closingCountPending || (handoverRequired && !handoverNote.trim())))) return;
     const intent = shiftIntent.current;
     if (!intent || intent.employeeId !== employee.id || intent.mode !== drawer ||
         intent.previousId !== workSession.last_session_id || intent.activeId !== (activeShift?.id ?? null)) {
@@ -438,7 +440,9 @@ export default function ReceptionPage() {
         {snapshot.front_desk_id && <RouteLink href="/shift" onClick={selectFrontDesk}>Handover</RouteLink>}
       </>}>
         <dl className={styles.rows}>
-          <StatusRow label="Opening checklist" value={openingCountPending ? 'Opening cash count pending' : activeShift ? '✓ Operations opened' : workSession ? 'Not started' : 'Unavailable'} />
+          {activeShift && !openingCountPending
+            ? <StatusRow label="Shift opened" value="✓ Complete" />
+            : <StatusRow label="Opening checklist" value={openingCountPending ? 'Opening cash count pending' : workSession ? 'Not started' : 'Unavailable'} />}
           <StatusRow label="Latest open handover" value={snapshot.handover
             ? <><span className={styles.truncate}>{snapshot.handover.title}</span><small>{formatPropertyDateTime(snapshot.handover.created_at)}</small></>
             : 'No open notes'} />
@@ -548,11 +552,14 @@ export default function ReceptionPage() {
           <p>Record your Operations work session. This does not clock payroll or confirm Accounting cash.</p>
           <label><input type="checkbox" checked={firstReview} disabled={shiftSubmitting} onChange={e => setFirstReview(e.target.checked)} /> {drawer === 'start' ? 'Reviewed the prior handover' : 'Reviewed today’s tasks'}</label>
           <label><input type="checkbox" checked={secondReview} disabled={shiftSubmitting} onChange={e => setSecondReview(e.target.checked)} /> {drawer === 'start' ? 'Reviewed today’s arrivals and priorities' : 'Reviewed the handover for the next staff member'}</label>
-          {drawer === 'end' && <label>Handover note (optional)<textarea maxLength={2000} value={handoverNote} disabled={shiftSubmitting} onChange={e => setHandoverNote(e.target.value)} /></label>}
+          {drawer === 'end' && <>
+            {handoverRequired && <p role="status">{unresolvedDueTasks} unresolved due {unresolvedDueTasks === 1 ? 'task' : 'tasks'}. Add a handover note for the next shift.</p>}
+            <label>Handover note {handoverRequired ? '(required)' : '(optional)'}<textarea maxLength={2000} required={handoverRequired} value={handoverNote} disabled={shiftSubmitting} onChange={e => setHandoverNote(e.target.value)} /></label>
+          </>}
           <p className={styles.note}>Physical counts are separate from Accounting reconciliation. Complete the assigned Accounting workflow separately.</p>
           {drawer === 'end' && closingCountPending && <p role="status">Record closing cash under Daily Transactions before ending drawer custody. <button type="button" className="btn secondary" onClick={() => { setDrawer(null); window.setTimeout(() => document.getElementById('record-closing-cash')?.focus(), 0); }}>Go to closing cash</button></p>}
           {shiftError && <p role="alert">{shiftError}</p>}
-          <button type="button" className="btn primary" disabled={shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? (!activeShift || closingCountPending) : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Confirm closing'}</button>
+          <button type="button" className="btn primary" disabled={shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? (!activeShift || closingCountPending || (handoverRequired && !handoverNote.trim())) : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Confirm closing'}</button>
         </> : <>
         <p>{drawer === 'start' ? 'Shift opening is unavailable here.' : 'Shift closing is unavailable here.'}</p>
         <dl className={styles.rows}>
