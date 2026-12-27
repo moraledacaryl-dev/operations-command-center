@@ -65,7 +65,9 @@ def observe(client, session_id, data):
 def end(client, user_id, session_id):
     return client.post(f"/api/reception/work-session/{session_id}/end", json={
         "expected_employee_id": user_id, "tasks_reviewed": True, "handover_reviewed": True,
-        "handover_note": "",
+        # Shared Reception fixture has due work; satisfy handover so this
+        # test isolates immutable cash custody and closing-count behavior.
+        "handover_note": "Fictional unresolved task handover",
     }, headers=HEADERS)
 
 

@@ -256,6 +256,7 @@ def test_work_sessions_named_idempotent_and_isolated(workspace, monkeypatch):
     assert result.status_code == 200, result.text
     opened = result.json()
     assert opened["staff_id_linked"] and opened["ended_at"] is None
+    assert client.get("/api/reception").json()["work_session"]["unresolved_due_tasks"] == 2
     assert client.post("/api/reception/work-session/start", json=start, headers=headers).json() == opened
     late_request = {**start, "request_id": "142a4c2f-644f-445a-8c1d-02e7be793a62"}
     assert client.post("/api/reception/work-session/start", json=late_request, headers=headers).status_code == 409
@@ -270,6 +271,8 @@ def test_work_sessions_named_idempotent_and_isolated(workspace, monkeypatch):
     sign_in(client, 1)
     assert client.post(path, json={**end,"tasks_reviewed": False}, headers=headers).status_code == 422
     monkeypatch.setattr(work_sessions, "utc_now", lambda: NOW + timedelta(hours=8))
+    assert client.post(path, json={**end,"handover_note":" "}, headers=headers).status_code == 422
+    assert client.get("/api/reception").json()["work_session"]["active"]["id"] == opened["id"]
     closed = client.post(path, json=end, headers=headers)
     assert closed.status_code == 200, closed.text
     assert closed.json()["ended_at"] and closed.json()["handover_recorded"]
