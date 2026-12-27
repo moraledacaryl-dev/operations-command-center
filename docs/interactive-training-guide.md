@@ -40,3 +40,6 @@ Run in the frontend directory:
     npx playwright test e2e/interactive-training.spec.ts
 
 Review the GitHub Actions Verify browser job and its ui-audit-screenshots artifact. It includes staff library, spotlight arrow, mobile library, manager library, and task-form screenshots. Do not deploy to production until browser/visual QA and the separate isolated training environment have been accepted.
+
+### Private stock request lesson update
+Base draft d0c69ca1287859284537c982b6ea394992eabdd9. Named staff request stock using their assigned Inventory account and store; no prices, purchasing approval or stock posting. Owner reviews independently in Inventory. The proposed Operations–Inventory same-login bridge is not part of this lesson: its separate PRs remain disabled pending deployment and authorization. Existing media approval stays unchanged; new clips remain unpublished.
