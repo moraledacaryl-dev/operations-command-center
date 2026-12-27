@@ -174,6 +174,8 @@ jobs:
         run: |
           set -o pipefail
           npx playwright test --config=playwright.config.ts 2>&1 | tee browser-regressions.log
+      - name: Verify production-mode role dashboard navigation
+        run: npx playwright test --config=e2e/playwright.role-dashboard.config.ts
       - name: Upload browser regression diagnostics
         if: always()
         uses: actions/upload-artifact@v4
