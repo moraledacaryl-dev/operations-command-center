@@ -142,3 +142,90 @@ def test_missing_or_symlinked_status_is_unknown(tmp_path):
     target=tmp_path/'private';target.write_text('private')
     link=tmp_path/'status';link.symlink_to(target)
     assert backup_status(link)['status']=='unknown'
+
+
+def new_fixture_archive(base, label, payload=b"same immutable synthetic archive"):
+    work = base / (".incomplete-" + label)
+    work.mkdir(mode=0o700)
+    backups = work / "backups"; backups.mkdir(mode=0o700)
+    archive = backups / ("uploads-" + "a"*40 + "-" + label + ".tar.gz")
+    archive.write_bytes(payload)
+    archive.chmod(0o600)
+    return archive
+
+
+def test_content_store_seeds_two_distinct_inodes_and_reuses_new_path(tmp_path):
+    from upload_archive_content_store import reuse_new_upload_archive
+    base = tmp_path.resolve() / "snapshots"; base.mkdir(mode=0o700)
+    first = new_fixture_archive(base, "first")
+    digest = hashlib.sha256(first.read_bytes()).hexdigest()
+    assert reuse_new_upload_archive(base, first)
+    group = base / ".uploads-content" / digest
+    a, b = group / "a.tar.gz", group / "b.tar.gz"
+    assert a.stat().st_ino != b.stat().st_ino
+    assert first.stat().st_ino == a.stat().st_ino
+    second = new_fixture_archive(base, "second")
+    original_ino = second.stat().st_ino
+    assert reuse_new_upload_archive(base, second)
+    assert second.stat().st_ino != original_ino
+    assert second.stat().st_ino == a.stat().st_ino
+    assert second.read_bytes() == a.read_bytes() == b.read_bytes() == first.read_bytes()
+    assert all(f.stat().st_mode & 0o777 == 0o600 for f in (first, second, a, b))
+    assert not list(second.parent.glob(".dedup-*"))
+    # Removing a snapshot pathname leaves both content replicas and other paths.
+    second.unlink()
+    assert first.exists() and a.exists() and b.exists()
+
+
+def test_missing_or_corrupt_replica_keeps_new_full_archive_without_overwrite(tmp_path):
+    from upload_archive_content_store import reuse_new_upload_archive
+    base = tmp_path.resolve() / "snapshots"; base.mkdir(mode=0o700)
+    first = new_fixture_archive(base, "first")
+    digest = hashlib.sha256(first.read_bytes()).hexdigest()
+    assert reuse_new_upload_archive(base, first)
+    group = base / ".uploads-content" / digest
+    b = group / "b.tar.gz"
+    b.write_bytes(b"corrupted synthetic replica")
+    second = new_fixture_archive(base, "second")
+    before = second.stat().st_ino
+    assert not reuse_new_upload_archive(base, second)
+    assert second.stat().st_ino == before and second.read_bytes() == first.read_bytes()
+    assert b.read_bytes() == b"corrupted synthetic replica"
+    b.unlink()
+    third = new_fixture_archive(base, "third")
+    before = third.stat().st_ino
+    assert not reuse_new_upload_archive(base, third)
+    assert third.stat().st_ino == before and not b.exists()
+
+
+def test_content_store_refuses_symlink_and_existing_snapshot_paths(tmp_path):
+    from upload_archive_content_store import reuse_new_upload_archive
+    base = tmp_path.resolve() / "snapshots"; base.mkdir(mode=0o700)
+    external = tmp_path / "outside"; external.mkdir(mode=0o700)
+    (base/".uploads-content").symlink_to(external, target_is_directory=True)
+    new = new_fixture_archive(base, "new")
+    before = new.stat().st_ino
+    assert not reuse_new_upload_archive(base, new)
+    assert new.stat().st_ino == before and not list(external.iterdir())
+    (base/".uploads-content").unlink()
+    new.parent.parent.rename(base/"snapshot-old")
+    old = base/"snapshot-old"/"backups"/new.name
+    assert not reuse_new_upload_archive(base, old)
+    assert old.stat().st_ino == before and not (base/".uploads-content").exists()
+
+
+def test_snapshot_reuse_default_off_and_explicit_opt_in_retains_manifest(setup):
+    _, current, uploads, base, runner, _, original = setup
+    source_before = original.read_bytes()
+    ordinary = job.create_snapshot(current, base, uploads, minimum_free_mb=1, runner=runner)
+    old_manifest = (ordinary/"app/current/release-manifest.json").read_bytes()
+    assert not (base/".uploads-content").exists()
+    one = job.create_snapshot(current, base, uploads, minimum_free_mb=1, runner=runner, deduplicate_upload_archives=True)
+    two = job.create_snapshot(current, base, uploads, minimum_free_mb=1, runner=runner, deduplicate_upload_archives=True)
+    for snap in (ordinary, one, two):
+        assert job.audit_release_recovery(expected_sha="a"*40,current=snap/"app/current",backup_dir=snap/"backups")["status"] == "pass"
+    assert original.read_bytes() == source_before
+    assert (ordinary/"app/current/release-manifest.json").read_bytes() == old_manifest
+    assert (base/"latest").resolve() == two
+    assert (base/"existing-deployment-evidence").exists()
+    assert list((base/".uploads-content").iterdir())
