@@ -225,6 +225,7 @@
   .header { gap: clamp(.65rem, 1.2vw, 1.25rem); padding-block: .82rem; }
   .grid { gap: .8rem; }
   .card { gap: .47rem; padding-block: .65rem; }
-  .drawerRows .line { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: .4rem; padding-block: .2rem; }
+  .drawerRows .line { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: .4rem; padding-block: .11rem; }
+  .drawerNote { margin-top: .25rem; }
   .drawerRows .line dd { font-size: .82rem; line-height: 1.25; overflow-wrap: anywhere; }
 }

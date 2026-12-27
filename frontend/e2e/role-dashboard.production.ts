@@ -276,6 +276,18 @@ test('Reception stress: long guest and room names, precise peso, unavailable val
     expect(sizes.height,JSON.stringify(sizes)).toBeLessThanOrEqual(height);
     expect(sizes.cards).toHaveLength(6);
     for(const card of sizes.cards){expect(card.overflow,card.name).toBeLessThanOrEqual(1);expect(card.bottom,card.name).toBeLessThanOrEqual(height);}
+    const cash = page.locator('section').filter({has:page.getByRole('heading',{name:'Daily Transactions',exact:true})});
+    for (const amount of ['₱9,999,999.99 / ₱10,999,999.99','₱1,000,000.00 / −₱9,999,999.99']) {
+      const full = cash.getByText(amount,{exact:true});
+      await expect(full).toBeVisible();
+      const readable = await full.evaluate(value=>{
+        const row=value.closest('dd') ?? value;
+        const range=document.createRange();range.selectNodeContents(value);
+        const bounds=row.getBoundingClientRect();
+        return Array.from(range.getClientRects()).every(rect=>rect.left>=bounds.left-1&&rect.right<=bounds.right+1&&rect.bottom<=bounds.bottom+1)&&getComputedStyle(row).textOverflow!=='ellipsis';
+      });
+      expect(readable,amount+' at '+width+'×'+height).toBe(true);
+    }
     await screenshot(page,`reception-stress-${width}x${height}`);
     await page.getByRole('button',{name:'View known rooms & guests (2)'}).click();
     const booking=page.getByRole('link',{name:`Open Beds24 booking for ${guestName}`});
