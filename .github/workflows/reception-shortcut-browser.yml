@@ -1,0 +1,40 @@
+name: Reception enabled shortcut fixture
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/reception-shortcut-browser.yml'
+      - 'frontend/app/reception/**'
+      - 'frontend/lib/reception-shortcuts.ts'
+      - 'frontend/e2e/reception.spec.ts'
+      - 'frontend/playwright.config.ts'
+      - 'frontend/package*.json'
+
+permissions:
+  contents: read
+
+jobs:
+  enabled-shortcuts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false @playwright/test@1.55.0 @axe-core/playwright@4.10.2
+      - run: npx playwright install --with-deps chromium
+      - name: Browser fixture with independently enabled Reception shortcuts
+        env:
+          NEXT_PUBLIC_RECEPTION_POS_BREAKFAST_LINK_ENABLED: 'true'
+          NEXT_PUBLIC_RECEPTION_POS_TICKETS_LINK_ENABLED: 'true'
+          NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED: 'true'
+          # Do not enable unrelated external shortcuts.
+          NEXT_PUBLIC_RECEPTION_BEDS24_LINK_ENABLED: 'false'
+          NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED: 'false'
+        run: npx playwright test --config=playwright.config.ts e2e/reception.spec.ts --grep 'panel shortcuts follow verified configuration|Reception workflow switches' --reporter=line

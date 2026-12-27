@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { ReceptionSnapshot } from '../lib/reception';
+import { receptionShortcuts } from '../lib/reception-shortcuts';
 import { availableTrainingLessons } from '../lib/interactive-training';
 
 const user = {
@@ -263,15 +264,24 @@ test('owner notices stay visible after optional Seen and track checklist separat
   await expect(shortcut).toContainText('Check the welcome area');
 });
 
-test('panel shortcuts follow verified configuration', async ({ page }) => {
-  await fixture(page);
+test('Reception workflow switches are independent, exact and fail closed', () => {
+  const off = { breakfast: undefined, tickets: undefined, accounting: undefined };
+  expect(receptionShortcuts({})).toEqual(off);
+  expect(receptionShortcuts({ breakfast: 'TRUE', tickets: '1', accounting: 'yes' })).toEqual(off);
+  expect(receptionShortcuts({ breakfast: 'true' })).toEqual({ ...off, breakfast: 'https://pos.hiddenoasis.app/breakfast' });
+  expect(receptionShortcuts({ tickets: 'true' })).toEqual({ ...off, tickets: 'https://pos.hiddenoasis.app/kitchen?view=active' });
+  expect(receptionShortcuts({ accounting: 'true' })).toEqual({ ...off, accounting: 'https://accounting.hiddenoasis.app/reception-transactions' });
+});
+
+for (const owner of [false, true]) test(`panel shortcuts follow verified configuration (${owner ? 'owner' : 'Front Desk'})`, async ({ page }) => {
+  await fixture(page, owner);
   await page.goto('/reception');
   await expect(page.getByRole('heading', { name: 'Rooms & Guests', exact: true })).toBeVisible();
   const cases = [
     ['Rooms & Guests', 'Open Beds24', process.env.NEXT_PUBLIC_RECEPTION_BEDS24_LINK_ENABLED, 'https://beds24.com/control2.php'],
-    ['Daily Transactions', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL],
-    ['Breakfast', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED, process.env.NEXT_PUBLIC_POS_APP_URL],
-    ['Live Departments', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED, process.env.NEXT_PUBLIC_POS_APP_URL],
+    ['Daily Transactions', 'Open Accounting', process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED, 'https://accounting.hiddenoasis.app/reception-transactions'],
+    ['Breakfast', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_BREAKFAST_LINK_ENABLED, 'https://pos.hiddenoasis.app/breakfast'],
+    ['Live Departments', 'Open POS', process.env.NEXT_PUBLIC_RECEPTION_POS_TICKETS_LINK_ENABLED, 'https://pos.hiddenoasis.app/kitchen?view=active'],
     ['Staff On Duty', 'Open Staff & Payroll', process.env.NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED, process.env.NEXT_PUBLIC_STAFF_PAYROLL_APP_URL],
     ] as const;
     for (const [card, name, enabled, url] of cases) {
@@ -281,6 +291,16 @@ test('panel shortcuts follow verified configuration', async ({ page }) => {
         await expect(link).toHaveAttribute('href', url);
         await expect(link).toHaveAttribute('target', '_blank');
         await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        // Never visit live apps in CI. Assert new-page navigation through
+        // a fictional response only for the three shortcuts in this change.
+        if (card === 'Breakfast' || card === 'Daily Transactions' || card === 'Live Departments') {
+          await page.context().route(url, route => route.fulfill({ contentType: 'text/html', body: '<h1>Fictional destination</h1>' }));
+          const [destination] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+          await expect(destination).toHaveURL(url);
+          await expect(page).toHaveURL(/\/reception$/);
+          await destination.close();
+          await page.context().unroute(url);
+        }
       } else {
         await expect(link).toHaveCount(0);
       }

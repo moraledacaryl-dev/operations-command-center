@@ -10,6 +10,7 @@ import { api, ApiError } from '@/lib/api';
 import { useLatestRequest } from '@/lib/operation-hooks';
 import { formatPropertyDateTime, propertyDateInput } from '@/lib/property-dates';
 import type { ReceptionDrawerSummary, ReceptionSnapshot } from '@/lib/reception';
+import { receptionShortcuts } from '@/lib/reception-shortcuts';
 import { freshReceptionSource, ReceptionDepartmentDetails, ReceptionStaffDetails } from './source-details';
 import { pendingBreakfastLabel, ReceptionPendingBreakfastDetails } from './pending-breakfast-details';
 import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
@@ -26,8 +27,12 @@ function beds24BookingUrl(id?: string) {
   return typeof id === 'string' && id === id.trim() && /^[1-9][0-9]{0,19}$/.test(id) ? `https://beds24.com/control2.php?ajax=bookedit&id=${id}&tab=1` : null;
 }
 const beds24BookingListUrl = 'https://beds24.com/control3.php?pagetype=bookingslist';
-const receptionAccountingUrl = process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_URL : undefined;
-const receptionPosUrl = process.env.NEXT_PUBLIC_RECEPTION_POS_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_POS_APP_URL : undefined;
+// Each destination requires its own verified flag; no generic app fallback.
+const { accounting: receptionAccountingUrl, breakfast: receptionBreakfastUrl, tickets: receptionTicketsUrl } = receptionShortcuts({
+  accounting: process.env.NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED,
+  breakfast: process.env.NEXT_PUBLIC_RECEPTION_POS_BREAKFAST_LINK_ENABLED,
+  tickets: process.env.NEXT_PUBLIC_RECEPTION_POS_TICKETS_LINK_ENABLED,
+});
 const receptionStaffUrl = process.env.NEXT_PUBLIC_RECEPTION_STAFF_LINK_ENABLED === 'true' ? process.env.NEXT_PUBLIC_STAFF_PAYROLL_APP_URL : undefined;
 
 const time = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
@@ -455,7 +460,7 @@ export default function ReceptionPage() {
           : <p className={styles.note}>No tasks due today.</p>}
       </Card>
 
-      <Card title="Breakfast" icon="sun" actions={receptionPosUrl && <ExternalLink href={receptionPosUrl}>Open POS</ExternalLink>}>
+      <Card title="Breakfast" icon="sun" actions={receptionBreakfastUrl && <ExternalLink href={receptionBreakfastUrl}>Open POS</ExternalLink>}>
         <dl className={styles.rows}>
           <StatusRow label="Today’s pending choices" value={pendingBreakfastLabel(pendingBreakfast?.days[0])} />
           <StatusRow label="Tomorrow’s pending choices" value={pendingBreakfastLabel(pendingBreakfast?.days[1])} />
@@ -476,7 +481,7 @@ export default function ReceptionPage() {
         <ReceptionPhysicalCashControls employeeId={employee?.id} state={snapshot.physical_cash} canReview={Boolean(snapshot.physical_cash_review_available) && employee?.role === 'owner'} refresh={refresh} />
       </Card>
 
-      <Card title="Live Departments" icon="health" headerAction={receptionPosUrl && <ExternalLink href={receptionPosUrl}>Open POS</ExternalLink>} actions={<>
+      <Card title="Live Departments" icon="health" headerAction={receptionTicketsUrl && <ExternalLink href={receptionTicketsUrl}>Open POS</ExternalLink>} actions={<>
         <RouteLink href="/housekeeping">Room cleaning</RouteLink>
         {snapshot.can_receive && <RouteLink href="/expected-deliveries">Expected deliveries</RouteLink>}
         {canRequestStock && <RouteLink href="/stock-requests">Request stock</RouteLink>}

@@ -26,6 +26,8 @@ fi
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/deploy_preflight.sh"
 operations_deploy_lock "$DEPLOY_LOCK_FILE"
 operations_deploy_disk_preflight "$DEPLOY_MIN_FREE_MB" "$APP_ROOT" "$BACKUP_DIR"
+RECEPTION_BUILD_FLAGS="$(operations_reception_build_flags "$BACKEND_ENV")"
+mapfile -t RECEPTION_BUILD_ENV <<< "$RECEPTION_BUILD_FLAGS"
 
 git -C "$REPO_ROOT" fetch --prune origin
 CANDIDATE_SHA="$(git -C "$REPO_ROOT" rev-parse origin/main)"
@@ -97,6 +99,11 @@ install -d -o operations -g operations -m 0750 /var/lib/operations-command-cente
 # Never reuse an inaccessible exact immutable release, and never chmod an older
 # failed candidate into service. A changed, certified release uses a fresh path.
 if [[ -d "$RELEASE" ]]; then
+  # The same SHA cannot silently reuse a frontend built with different switches.
+  if ! cmp -s "$RELEASE/reception-build-flags.env" <(printf '%s\n' "$RECEPTION_BUILD_FLAGS"); then
+    echo "ERROR | immutable release Reception build flags differ or are missing; use a newly certified release" >&2
+    exit 1
+  fi
   operations_release_runtime_preflight "$RELEASE"
 fi
 cleanup_staging
@@ -127,10 +134,11 @@ echo "PASS | backend tests"
 (
   cd "$STAGING_RELEASE/frontend"
   npm ci
-  npm run verify
+  env "${RECEPTION_BUILD_ENV[@]}" npm run verify
   test -f .next/standalone/server.js
   test -d .next/standalone/.next/static
 )
+printf '%s\n' "$RECEPTION_BUILD_FLAGS" > "$STAGING_RELEASE/reception-build-flags.env"
 echo "PASS | frontend lint, typecheck, build and standalone package"
 
 set -a

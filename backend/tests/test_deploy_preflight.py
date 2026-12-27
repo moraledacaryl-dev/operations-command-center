@@ -84,3 +84,46 @@ def test_deploy_probes_actual_immutable_service_runtime_before_activation():
     assert source.index('chmod -R a-w "$RELEASE"') < source.rindex('operations_release_runtime_preflight "$RELEASE"') < source.index('ln -sfn "$RELEASE" "$CURRENT"')
     assert 'runuser -u "$runtime_user"' in HELPER.read_text()
     assert 'ENVIRONMENT=local DATABASE_URL=sqlite:///:memory:' in HELPER.read_text()
+
+
+def test_reception_build_flags_are_default_off_and_do_not_export_secrets(tmp_path):
+    env_file = tmp_path / "settings.env"
+    env_file.write_text("SESSION_SECRET='fictional-private-value'\n")
+    result = shell(
+        'export NEXT_PUBLIC_RECEPTION_POS_BREAKFAST_LINK_ENABLED=true; operations_reception_build_flags "$2"',
+        env_file,
+    )
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == [
+        "NEXT_PUBLIC_RECEPTION_POS_BREAKFAST_LINK_ENABLED=false",
+        "NEXT_PUBLIC_RECEPTION_POS_TICKETS_LINK_ENABLED=false",
+        "NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED=false",
+    ]
+    assert "fictional-private-value" not in result.stdout + result.stderr
+    marker = tmp_path / "must-not-execute"
+    env_file.write_text(f"export SESSION_SECRET='fictional-private-value'\n: > '{marker}'\nNEXT_PUBLIC_RECEPTION_POS_TICKETS_LINK_ENABLED='true' # approved fixture\n")
+    result = shell('unset SESSION_SECRET; operations_reception_build_flags "$2" && test -z "${SESSION_SECRET:-}"', env_file)
+    assert result.returncode == 0
+    assert "NEXT_PUBLIC_RECEPTION_POS_TICKETS_LINK_ENABLED=true" in result.stdout
+    assert "fictional-private-value" not in result.stdout + result.stderr
+    assert not marker.exists()
+
+
+def test_reception_build_flags_reject_invalid_or_missing_config(tmp_path):
+    env_file = tmp_path / "settings.env"
+    assert shell('operations_reception_build_flags "$2"', env_file).returncode != 0
+    for value in ("yes", "", "1", "TRUE"):
+        env_file.write_text(f"NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED='{value}'\n")
+        result = shell('operations_reception_build_flags "$2"', env_file)
+        assert result.returncode != 0
+        assert "invalid boolean Reception build flag" in result.stderr
+    env_file.write_text("NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED=true\nNEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED=false\n")
+    assert shell('operations_reception_build_flags "$2"', env_file).returncode != 0
+
+
+def test_reception_switches_reach_build_without_reusing_mismatched_release():
+    source = (REPO / "scripts/deploy_production.sh").read_text()
+    assert source.index('operations_reception_build_flags "$BACKEND_ENV"') < source.index('git -C "$REPO_ROOT" fetch')
+    assert source.index('cmp -s "$RELEASE/reception-build-flags.env"') < source.index('git -C "$REPO_ROOT" archive')
+    assert 'env "${RECEPTION_BUILD_ENV[@]}" npm run verify' in source
+    assert 'printf \'%s\\n\' "$RECEPTION_BUILD_FLAGS" > "$STAGING_RELEASE/reception-build-flags.env"' in source
