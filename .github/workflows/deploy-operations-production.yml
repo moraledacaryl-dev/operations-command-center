@@ -1,0 +1,69 @@
+name: Deploy Operations Production (Protected)
+
+# Deliberately inert until the owner authorizes the dedicated environment,
+# restricted host key and root-only exact-SHA approval marker.
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Exact 40-character certified Operations main release SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  # GitHub concurrency is repository-local; the root wrapper also takes the
+  # shared host lock. Other app deployments must be sequenced independently.
+  group: hiddenoasis-production-release
+  cancel-in-progress: false
+
+jobs:
+  certify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      release_sha: ${{ steps.certify.outputs.release_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run isolated release-gate tests
+        run: python3 -m unittest discover -s scripts/tests -p test_operations_production_gate.py
+      - name: Certify exact Operations main-push Verify and Security Audit
+        id: certify
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          GH_TOKEN: ${{ github.token }}
+          OPERATIONS_PRODUCTION_DEPLOY_ENABLED: ${{ vars.OPERATIONS_PRODUCTION_DEPLOY_ENABLED }}
+        run: python3 scripts/production_deploy_ci_gate.py
+
+  deploy:
+    needs: certify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: operations-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Re-certify after protected approval and before SSH
+        env:
+          RELEASE_SHA: ${{ needs.certify.outputs.release_sha }}
+          GH_TOKEN: ${{ github.token }}
+          OPERATIONS_PRODUCTION_DEPLOY_ENABLED: ${{ vars.OPERATIONS_PRODUCTION_DEPLOY_ENABLED }}
+        run: python3 scripts/production_deploy_ci_gate.py
+      - name: Request the exact approved release through the restricted Operations gate
+        env:
+          RELEASE_SHA: ${{ needs.certify.outputs.release_sha }}
+          OPS_HOST: ${{ secrets.OPERATIONS_PRODUCTION_SSH_HOST }}
+          OPS_PORT: ${{ secrets.OPERATIONS_PRODUCTION_SSH_PORT }}
+          OPS_PRIVATE_KEY: ${{ secrets.OPERATIONS_PRODUCTION_SSH_PRIVATE_KEY }}
+          OPS_HOST_KEY: ${{ secrets.OPERATIONS_PRODUCTION_SSH_HOST_KEY }}
+        run: bash scripts/request_operations_production_release.sh
+      - name: Independently certify public release identity and sign-in surface
+        env:
+          RELEASE_SHA: ${{ needs.certify.outputs.release_sha }}
+        run: python3 scripts/verify_operations_public_release.py
