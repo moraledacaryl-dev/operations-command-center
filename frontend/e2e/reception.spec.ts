@@ -711,7 +711,8 @@ test('known rooms and guests render from the partial Accounting mirror and disap
     business_date:'2026-12-22', fetched_at:'2026-12-22T00:41:58Z',
     rows:[{guest_name:'Fictional Guest',room_name:'Garden Suite',unit_name:'Room 5',
       arrival:'2026-12-22',departure:'2026-12-23',schedule:'arrival',
-      guest_count:2,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:null},
+      guest_count:2,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:null,
+      accounting_booking_ref:'BOOK-123',accounting_status:'checked_in',accounting_folio_balance_php:'750.00'},
       {guest_name:'Fictional Checkout',room_name:'Garden Suite',unit_name:null,
       arrival:'2026-12-21',departure:'2026-12-22',schedule:'checkout',
       guest_count:1,mirrored_at:'2026-12-21T04:00:00Z',mirrored_balance_php:'250.00'},
@@ -743,7 +744,9 @@ test('known rooms and guests render from the partial Accounting mirror and disap
   await expect(page.getByRole('heading',{name:'Room 5'})).toBeVisible();
   await expect(page.getByText('Fictional Guest')).toBeVisible();
   await expect(page.getByText(/partial schedule, not live occupancy/)).toBeVisible();
-  await expect(page.getByText(/Mirror balance unavailable/)).toHaveCount(2);
+  await expect(page.getByText(/Mirror balance unavailable/)).toHaveCount(1);
+  await expect(page.getByText('Accounting folio balance: ₱750.00')).toBeVisible();
+  await expect(page.getByText(/BOOK-123 · Accounting status: checked in/)).toBeVisible();
   await expect(page.getByText(/Beds24 mirror balance: ₱250.00/)).toBeVisible();
   await expect(page.getByRole('heading',{name:'Garden Suite (unit not confirmed)'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Room assignment unavailable'})).toBeVisible();
