@@ -263,7 +263,7 @@ test('Reception stress: long guest and room names, precise peso, unavailable val
   for(const [width,height] of [[1920,1080],[1536,864]]) {
     await expectNoOverflow(page,width,height);
     const sizes=await page.evaluate(()=>{const names=['Rooms & Guests','My Shift','Breakfast','Daily Transactions','Live Departments','Staff On Duty'];const cards=Array.from(document.querySelectorAll('section')).filter(s=>names.includes(s.querySelector('h2')?.textContent?.trim()||''));return {height:document.documentElement.scrollHeight,cards:cards.map(s=>({name:s.querySelector('h2')?.textContent,overflow:s.scrollHeight-s.clientHeight,bottom:s.getBoundingClientRect().bottom}))}});
-    expect(sizes.height).toBeLessThanOrEqual(height);
+    expect(sizes.height,JSON.stringify(sizes)).toBeLessThanOrEqual(height);
     expect(sizes.cards).toHaveLength(6);
     for(const card of sizes.cards){expect(card.overflow,card.name).toBeLessThanOrEqual(1);expect(card.bottom,card.name).toBeLessThanOrEqual(height);}
     await page.getByRole('button',{name:'View known rooms & guests (2)'}).click();
