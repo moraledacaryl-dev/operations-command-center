@@ -125,7 +125,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const trainingMode = process.env.NEXT_PUBLIC_TRAINING_MODE === 'true';
   const canOpenReceptionNav = canSeeAllDepartments || user?.departments?.some((department: Entity) => department.name === 'Front Desk');
   const receptionNav: NavItem[] = [
-    ...(canOpenReceptionNav ? [{ href: '/reception', label: 'Reception', icon: 'rooms' as const }] : []),
+    ...(canOpenReceptionNav ? [{ href: '/reception', label: 'Dashboard', icon: 'rooms' as const }] : []),
     ...(canReceive ? [{ href: '/expected-deliveries', label: 'Expected deliveries', icon: 'check' as const }] : []),
   ];
   const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), ...homeItems.slice(0,2), ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2)];

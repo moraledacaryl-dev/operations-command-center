@@ -128,6 +128,12 @@ def booking_mirror_list(db, user_id: int):
                                  and re.fullmatch(r"-?[0-9]{1,7}\.[0-9]{2}", folio_balance)))):
                         sanitized.update(accounting_booking_ref=ref, accounting_status=status,
                                          accounting_folio_balance_php=folio_balance)
+                        # Only a canonical numeric provider ID may cross this
+                        # already authorized private detail boundary. Never accept
+                        # a remotely supplied URL or token.
+                        booking_id = row.get('beds24_booking_id')
+                        if isinstance(booking_id, str) and re.fullmatch(r'[1-9][0-9]{0,19}', booking_id):
+                            sanitized['beds24_booking_id'] = booking_id
             result.append(sanitized)
         return {"coverage": "partial_booking_mirror", "complete_manifest_verified": False, "business_date": today,
                 "fetched_at": now.isoformat(), "rows": result}

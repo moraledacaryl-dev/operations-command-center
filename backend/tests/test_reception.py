@@ -549,6 +549,7 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
     monkeypatch.setattr(service, "utc_now", lambda: NOW)
     calls = []
     folio_balance = "750.00"
+    booking_id = "987654321"
     def fetch(url, key):
         calls.append(url)
         return {"coverage":"partial_booking_mirror","complete_manifest_verified":False,"property_id":"253718",
@@ -557,7 +558,8 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
                          "arrival":"2026-11-03","departure":"2026-11-04","schedule":"arrival",
                          "guest_count":2,"mirrored_balance_php":None,"mirrored_at":NOW.isoformat(),
                          "accounting_booking_ref":"BOOK-123","accounting_status":"checked_in",
-                         "accounting_folio_balance_php":folio_balance, "private_note":"must not forward"}]}
+                         "accounting_folio_balance_php":folio_balance, "beds24_booking_id":booking_id,
+                         "booking_url":"https://example.invalid/private", "private_note":"must not forward"}]}
     monkeypatch.setattr(service,"_fetch",fetch)
     sign_in(client,1)
     assert client.get("/api/reception").json()["booking_mirror_list"] is None
@@ -567,6 +569,8 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
     row = client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]
     assert row["guest_name"] == "Fictional Guest"
     assert "accounting_folio_balance_php" not in row
+    assert "beds24_booking_id" not in row
+    assert "booking_url" not in row
     assert "private_note" not in row
     sign_in(client,2)
     assert client.get("/api/reception?employee_id=1").json()["booking_mirror_list"] is None
@@ -587,6 +591,8 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
     assert row["accounting_booking_ref"] == "BOOK-123"
     assert row["accounting_status"] == "checked_in"
     assert row["accounting_folio_balance_php"] == "750.00"
+    assert row["beds24_booking_id"] == "987654321"
+    assert "booking_url" not in row
     assert "private_note" not in row
     with session() as db:
         db.query(models.User).filter_by(id=2).one().role = "manager"
@@ -597,8 +603,14 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
     assert client.get("/api/reception").json()["booking_mirror_list"] is None
     assert len(calls) == 2
     sign_in(client, 1)
+    booking_id = "987654321&logincode=bad"
+    row = client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]
+    assert row["accounting_folio_balance_php"] == "750.00"
+    assert "beds24_booking_id" not in row
+    booking_id = "987654321"
     folio_balance = "USD 750.00"
     row = client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]
     assert row["guest_name"] == "Fictional Guest"
     assert "accounting_folio_balance_php" not in row
     assert "accounting_booking_ref" not in row
+    assert "beds24_booking_id" not in row
