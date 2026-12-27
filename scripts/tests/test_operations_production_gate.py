@@ -154,12 +154,14 @@ class HostWrapperReviewTests(unittest.TestCase):
         for total, free, okay in ((10*gib,4*gib,True),(10*gib,4*gib-1,False),
                                   (100*gib,13*gib,True),(100*gib,13*gib-1,False)):
             with self.subTest(total=total,free=free):
-                with patch("shutil.disk_usage", return_value=capacity(total,total-free,free)):
-                    if okay:
-                        exec(snippet, {})
-                    else:
-                        with self.assertRaises(SystemExit):
+                with tempfile.TemporaryDirectory() as tmp:
+                    with patch("pathlib.Path.resolve", return_value=Path(tmp)), \
+                         patch("shutil.disk_usage", return_value=capacity(total,total-free,free)):
+                        if okay:
                             exec(snippet, {})
+                        else:
+                            with self.assertRaises(SystemExit):
+                                exec(snippet, {})
 
     def test_canonical_flag_compare_fails_on_changed_or_malformed_and_never_prints_secrets(self):
         parser = self.root / "scripts/deploy_preflight.sh"
