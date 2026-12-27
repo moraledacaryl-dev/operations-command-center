@@ -1,6 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const pilot = process.env.OPERATIONS_APP_SWITCHER_BROWSER_TEST === 'true';
 const port = 3310;
+const buildFlags = pilot
+  ? 'NEXT_PUBLIC_TRAINING_MODE=false NEXT_PUBLIC_OPERATIONS_APP_SWITCHER_ENABLED=true'
+  : 'NEXT_PUBLIC_TRAINING_MODE=true';
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
@@ -15,6 +19,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'line',
   use: {
     baseURL,
+    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -22,7 +27,7 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'], channel: process.env.PLAYWRIGHT_USE_SYSTEM_CHROME === 'true' ? 'chrome' : undefined } },
   ],
   webServer: {
-    command: `NEXT_PUBLIC_TRAINING_MODE=true npm run build && PORT=${port} HOSTNAME=127.0.0.1 node .next/standalone/server.js`,
+    command: `${buildFlags} npm run build && PORT=${port} HOSTNAME=127.0.0.1 node .next/standalone/server.js`,
     url: baseURL,
     reuseExistingServer: false,
     timeout: 180_000,

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { landingPathForUser } from '../lib/session';
-import { receptionReturn, loginPath, passwordChangePath } from '../lib/auth-return';
+import { workspaceReturn, loginPath, passwordChangePath } from '../lib/auth-return';
 import { availableTrainingLessons } from '../lib/interactive-training';
 
 const liveMode = process.env.RECEPTION_LOGIN_LIVE_TEST === 'true';
@@ -14,7 +14,7 @@ test('only canonical Reception return and the named primary Front Desk role chan
   expect(landingPathForUser(manager)).toBe('/');
   expect(landingPathForUser({...cafe,departments:[frontDesk.departments[0],cafe.departments[0]]})).toBe('/departments?dept=6');
   for (const untrusted of ['//evil.test','https://evil.test','/reception?x=1','/%2Freception','/reception/','/admin']) {
-    expect(receptionReturn(untrusted)).toBeNull();
+    expect(workspaceReturn(untrusted)).toBeNull();
     expect(loginPath(untrusted)).toBe('/login');
   }
   expect(passwordChangePath('/reception')).toBe('/change-password?next=%2Freception');

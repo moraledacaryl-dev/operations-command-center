@@ -7,6 +7,7 @@ import { Icon, type IconName } from '@/components/Icon';
 import { OwnerNoticeInbox, useOwnerNoticeInbox } from '@/components/OwnerNoticeInbox';
 import { ReceptionPhysicalCashControls } from '@/components/ReceptionPhysicalCashControls';
 import { api, ApiError } from '@/lib/api';
+import { appSwitcherEnabled } from '@/lib/app-switcher';
 import { useLatestRequest } from '@/lib/operation-hooks';
 import { formatPropertyDateTime, propertyDateInput } from '@/lib/property-dates';
 import type { ReceptionDrawerSummary, ReceptionSnapshot } from '@/lib/reception';
@@ -518,6 +519,7 @@ export default function ReceptionPage() {
     </div>}
 
     <nav className={styles.shortcuts} aria-label="Reception shortcuts">
+      {appSwitcherEnabled ? <RouteLink href="/apps">Apps</RouteLink> : null}
       <RouteLink href="/">Operations home</RouteLink>
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
