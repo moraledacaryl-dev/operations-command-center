@@ -598,4 +598,7 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
     assert len(calls) == 2
     sign_in(client, 1)
     folio_balance = "USD 750.00"
-    assert client.get("/api/reception").json()["booking_mirror_list"] is None
+    row = client.get("/api/reception").json()["booking_mirror_list"]["rows"][0]
+    assert row["guest_name"] == "Fictional Guest"
+    assert "accounting_folio_balance_php" not in row
+    assert "accounting_booking_ref" not in row
