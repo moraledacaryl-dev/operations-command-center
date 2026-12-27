@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 
 from certify_release_backup_readonly import audit_release_recovery
+from upload_archive_content_store import reuse_new_upload_archive
 
 
 class BackupFailure(Exception):
@@ -91,7 +92,7 @@ def write_status(path: Path, attempt: str, *, success_sha: str | None = None):
         Path(raw).unlink(missing_ok=True)
 
 
-def create_snapshot(current: Path, base: Path, uploads: Path, *, minimum_free_mb=2048, runner=execute) -> Path:
+def create_snapshot(current: Path, base: Path, uploads: Path, *, minimum_free_mb=2048, runner=execute, deduplicate_upload_archives=False) -> Path:
     release = current.resolve(strict=True)
     sha = release.name
     if not current.is_symlink() or release != current.parent / "releases" / sha or not re.fullmatch("[a-f0-9]{40}", sha):
@@ -136,6 +137,10 @@ def create_snapshot(current: Path, base: Path, uploads: Path, *, minimum_free_mb
             raise BackupFailure('Database schema differs from active application')
         runner([str(release / "backend/.venv/bin/python"), str(release / "backend/scripts/backup_postgres.py"), str(backup_dir / db_name)])
         runner(["bash", str(release / "scripts/backup_uploads.sh"), str(uploads), str(backup_dir / uploads_name)])
+        # Disabled by default; preserve the original per-snapshot path/hash and
+        # verify the complete snapshot with the canonical recovery audit below.
+        if deduplicate_upload_archives:
+            reuse_new_upload_archive(base, backup_dir / uploads_name)
         manifest = {key: source[key] for key in ("release_sha", "migration_head", "package_lock_sha256", "requirements_sha256")}
         # A scheduled snapshot is taken after activation, under the same lock;
         # unlike the deployment's pre-migration archive it uses the current head.
@@ -197,13 +202,16 @@ def main():
     parser.add_argument("--backup-dir", type=Path, default=Path("/root/backups/operations-command-center/scheduled"))
     parser.add_argument("--status", type=Path, default=Path("/var/lib/operations-command-center-backup/status.json"))
     parser.add_argument("--lock", type=Path, default=Path("/run/operations-command-center.deploy.lock"))
+    parser.add_argument("--deduplicate-upload-archives", action="store_true",
+                        help="Operator-approved immutable two-inode content reuse; default off")
     args = parser.parse_args()
     os.umask(0o077)
     if os.geteuid() != 0:
         parser.error("Run as the authorized backup operator")
     try:
         with deployment_lock(args.lock):
-            result = create_snapshot(args.current, args.backup_dir, Path(os.environ.get("UPLOAD_DIR", "")))
+            result = create_snapshot(args.current, args.backup_dir, Path(os.environ.get("UPLOAD_DIR", "")),
+                                     deduplicate_upload_archives=args.deduplicate_upload_archives)
             sha = json.loads((result / "app/current/release-manifest.json").read_text())["release_sha"]
             write_status(args.status, "ok", success_sha=sha)
         print('{"status":"pass","archives_verified":true,"archives_deleted":false}')
