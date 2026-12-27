@@ -632,3 +632,13 @@ body .drawer .pill{border-radius:5px!important;font-size:11px!important;font-wei
 #operations-app-root .ops-demo-banner[aria-label="Training environment — fictional data only"] strong {
   color:#145336!important;
 }
+
+/* Keep the existing dark workspace rail and full names available through the
+   control/title, without allowing a long personnel or department label to
+   widen the workstation or mobile viewport. */
+#operations-app-root .ops-workspace-picker label{min-width:0;grid-template-columns:minmax(0,1fr)}
+#operations-app-root .ops-workspace-picker select{min-width:0;max-width:100%;text-overflow:ellipsis}
+#operations-app-root .ops-workspace-picker>span{min-width:0}
+#operations-app-root .ops-workspace-name,#operations-app-root .ops-breadcrumb-workspace{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#operations-app-root .ops-breadcrumb>.ops-icon-button,#operations-app-root .ops-breadcrumb>span[aria-hidden='true']{flex-shrink:0}
+#operations-app-root .ops-profile small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}
