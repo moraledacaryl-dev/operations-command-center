@@ -748,7 +748,9 @@ test('known rooms and guests render from the partial Accounting mirror and disap
   await expect(page.getByText('Accounting folio balance: ₱750.00')).toBeVisible();
   await expect(page.getByText(/BOOK-123 · Accounting status: checked in/)).toBeVisible();
   await expect(page.getByText(/Beds24 mirror balance: ₱250.00/)).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Garden Suite (unit not confirmed)'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Garden Suite',exact:true})).toBeVisible();
+  await expect(page.getByText('Room label from Accounting · Physical room assignment not verified')).toBeVisible();
+  await expect(page.getByText('unit not confirmed',{exact:false})).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'Room assignment unavailable'})).toBeVisible();
   data.setRoomMirrorList(null);
   await page.getByRole('button',{name:'Close details',exact:true}).click();
