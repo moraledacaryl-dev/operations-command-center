@@ -75,6 +75,8 @@ def reuse_new_upload_archive(base: Path, archive: Path) -> bool:
     """
     original = alias = None
     replaced = False
+    failed_rollback = False
+    seeded = False
     try:
         dev = base.stat().st_dev
         _private_dir(base, dev)
@@ -110,6 +112,7 @@ def reuse_new_upload_archive(base: Path, archive: Path) -> bool:
                 _fsync_dir(staging)
                 _need(not group.exists() and not group.is_symlink(), "Content group appeared")
                 os.rename(staging, group)
+                seeded = True
                 _fsync_dir(store)
             _validated_pair(group, digest, initial.st_size, dev)
             return True
@@ -135,12 +138,20 @@ def reuse_new_upload_archive(base: Path, archive: Path) -> bool:
         # Restore the original inode before returning to the ordinary snapshot
         # verification path. A failed rollback must fail the backup closed.
         if replaced and original is not None:
-            os.replace(original, archive)
-            original = None
-            _fsync_dir(archive.parent)
+            try:
+                os.replace(original, archive)
+                original = None
+                _fsync_dir(archive.parent)
+            except OSError:
+                failed_rollback = True
+                raise
+        if seeded:
+            # Newly published store failed verification. Never silently
+            # continue with an uncertain shared inode or modify that group.
+            raise
         return False
     finally:
         if alias is not None:
             alias.unlink(missing_ok=True)
-        if original is not None:
+        if original is not None and not failed_rollback:
             original.unlink(missing_ok=True)
