@@ -39,6 +39,9 @@ jobs:
             backend/requirements-test.txt
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements-test.txt
+      - name: Verify isolated Operations production release gates
+        working-directory: .
+        run: python3 -m unittest discover -s scripts/tests -p test_operations_production_gate.py
       - name: Run full backend test suite
         env:
           PYTHONPATH: .

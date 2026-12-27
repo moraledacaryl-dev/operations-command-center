@@ -69,19 +69,31 @@ access, not a public chat or a private-key paste.
 ## Isolation, release and evidence
 
 Github concurrency is repository-local. The root wrapper holds
-`/run/hiddenoasis-production-release.lock` through release and evidence and
+`/run/hiddenoasis-connected-workflows.release.lock` through release and evidence and
 the canonical script also takes its existing Operations flock at
-`/run/operations-command-center.deploy.lock`. This is a shared host lock
-for cooperating wrappers only: POS/Accounting/Inventory currently use their
-own locks, so the release coordinator must sequence those apps and must
-not claim global serialization from identical GitHub group names. Do not
+`/run/operations-command-center.deploy.lock`. The existing shared lock must be a root-owned regular nonsymlink,
+not group/world writable; the wrapper opens it without creating it and
+checks inode identity before flock. It aligns with the existing
+cross-app connection/deployment and cleanup lock protocol. The release
+coordinator must still sequence any non-cooperating legacy app wrappers;
+identical GitHub group names do not provide cross-repo serialization. Do not
 modify other repos in this task.
 
 The wrapper uses the root-owned canonical Operations checkout, checks the
 remote is that repository, fetches main read-only, checks exact SHA, exports
 only the canonical deploy, preflight and backup-certification source into a
 private scratch directory, and runs the canonical deployment with its
-own existing environment source. It retains full private root logs on the
+own existing environment source. Before invoking it, the wrapper checks a
+prebuild available-space reserve of max(4 GiB, 10% of filesystem capacity
+plus 3 GiB) for app, backup, checkout and temporary filesystems, deduplicated
+by device, and passes the canonical minimum-free-space floor of 4096 MiB.
+It performs no deletion. It compares the three canonical configured literal
+Reception shortcuts byte-for-byte against the current immutable release's
+build-flags manifest; absence, malformed values or difference block this
+workflow. Separate approval and verification are needed for any flag change.
+The canonical deployment already performs the exact service-user readability,
+traverse, backend import, frontend runtime and static asset preactivation
+checks; the wrapper does not bypass them. It retains full private root logs on the
 server, emits only a sanitized stage pass/fail to GitHub, then independently
 checks the immutable release/backup manifest and performs public HTTPS
 live/ready/login verification from the runner. The canonical script itself

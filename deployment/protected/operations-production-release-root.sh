@@ -9,12 +9,15 @@ repo=/root/repos/operations-command-center
 approval_dir=/etc/hiddenoasis/operations-release-approvals
 approval="$approval_dir/$sha.approved"
 used="$approval_dir/$sha.used"
-lock=/run/hiddenoasis-production-release.lock
+lock=/run/hiddenoasis-connected-workflows.release.lock
 logs=/var/log/hiddenoasis/operations-releases
-# Root-only path under /run; competing approved wrappers must use this same lock.
-[[ ! -L "$lock" ]] || exit 77
-exec 8>>"$lock"
-[[ "$(stat -c '%u' "$lock")" == 0 ]] || exit 77
+# Reuse the existing shared connected-workflows lock; never create a second
+# lock or follow a symlink. Check inode identity and owner after opening it.
+# /run is controlled by root; no group/world-writable lock is acceptable.
+[[ -f "$lock" && ! -L "$lock" && "$(stat -c '%u:%g' "$lock")" == 0:0 ]] || exit 77
+[[ $(( 8#$(stat -c '%a' "$lock") & 8#022 )) -eq 0 ]] || exit 77
+exec 8<"$lock"
+[[ "$(stat -Lc '%d:%i:%u:%g' /proc/self/fd/8)" == "$(stat -c '%d:%i:%u:%g' "$lock")" && ! -L "$lock" ]] || exit 77
 flock -n 8 || { echo "Shared host production release lock is held; retry only after it clears." >&2; exit 75; }
 # A compromised deployment key cannot choose unapproved main source.
 [[ -d "$approval_dir" && ! -L "$approval_dir" && "$(stat -c '%u:%a' "$approval_dir")" == 0:700 ]] || exit 77
@@ -43,10 +46,48 @@ for name in deploy_production.sh deploy_preflight.sh certify_release_backup_read
   root_git show "$sha:scripts/$name" > "$scratch/$name" 2>&7
   test -s "$scratch/$name"
 done
+stage="host storage and unchanged Reception shortcut switches"
+# Reserve 10% of each applicable filesystem plus 3 GiB for the build,
+# with an absolute 4 GiB minimum. Deduplicate mount devices. No cleanup.
+env -i PATH="$PATH" HOME=/root LANG=C.UTF-8 /usr/bin/python3 - <<'PYSPACE' >&7 2>&1
+import pathlib
+import shutil
+import sys
+
+gib = 1024 ** 3
+devices = set()
+for raw in ("/opt/operations-command-center", "/root/backups/operations-command-center",
+            "/root/repos/operations-command-center", "/tmp"):
+    path = pathlib.Path(raw).resolve()
+    while not path.exists():
+        path = path.parent
+    device = path.stat().st_dev
+    if device in devices:
+        continue
+    devices.add(device)
+    capacity = shutil.disk_usage(path)
+    if capacity.free < max(4 * gib, (capacity.total + 9) // 10 + 3 * gib):
+        sys.exit("ERROR | insufficient prebuild reserve; current and rollback releases remain untouched")
+print("PASS | production filesystems meet required prebuild reserve")
+PYSPACE
+# Parse the candidate's exact canonical three-literal allowlist, compare it
+# with the running immutable release manifest, and fail closed on absence.
+# No secret-bearing environment output or flag mutation.
+current=/opt/operations-command-center/current
+[[ -L "$current" && "$(readlink -f "$current")" =~ ^/opt/operations-command-center/releases/[a-f0-9]{40}$ ]]
+active_flags="$current/reception-build-flags.env"
+[[ -f "$active_flags" && ! -L "$active_flags" && "$(stat -c '%u' "$active_flags")" == 0 ]]
+# The live build manifest is exactly three canonical boolean lines; comparing
+# bytes rejects malformed, extra, mismatched or missing lines without logging.
+(
+  source "$scratch/deploy_preflight.sh"
+  operations_reception_build_flags /etc/hiddenoasis/operations.env
+) > "$scratch/candidate-flags" 2>&7
+cmp -s "$active_flags" "$scratch/candidate-flags"
 stage="canonical deploy, backup, migration, rollback and smoke"
 # Only the canonical source receives server-local runtime configuration.
 # The app's separate deploy-preflight lock is taken inside this script.
-env -i PATH="$PATH" HOME=/root LANG=C.UTF-8 /bin/bash "$scratch/deploy_production.sh" "$sha" >&7 2>&1
+env -i PATH="$PATH" HOME=/root LANG=C.UTF-8 DEPLOY_MIN_FREE_MB=4096 /bin/bash "$scratch/deploy_production.sh" "$sha" >&7 2>&1
 stage="read-only release and backup evidence"
 env -i PATH="$PATH" HOME=/root LANG=C.UTF-8 /usr/bin/python3 "$scratch/certify_release_backup_readonly.py" --expected-sha "$sha" >&7 2>&1
 stage="single exact authorization receipt"
