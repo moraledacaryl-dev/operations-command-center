@@ -26,3 +26,10 @@
   cursor: pointer;
 }
 .notice { grid-column: 1 / -1; margin: 0; }
+
+/* At the scaled Reception workstation, keep the actual-count summary and
+   reconciliation caution fully inside the card. Reclaim only spacing; retain
+   the control, all labels, and the existing line heights. */
+@media (min-width: 1050px) and (min-height: 760px) and (max-height: 950px) {
+  .controls { gap: .08rem .45rem; padding-top: .1rem; margin-top: .1rem; }
+}

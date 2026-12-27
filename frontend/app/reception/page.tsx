@@ -530,7 +530,7 @@ export default function ReceptionPage() {
       <p>Room labels and guest details from Accounting. This is a partial booking schedule, not live occupancy. The displayed room label is from Accounting; check Beds24 if a physical assignment has not been verified. Accounting folio balances are local ledger amounts, not Beds24 totals. A missing balance is not zero.</p>
       {!bookingList ? <p>Booking list unavailable. Refresh Operations.</p> : bookingList.rows.length === 0
         ? <p>No matching mirrored bookings. This does not mean rooms are vacant.</p>
-        : bookingList.rows.map((row, index) => <section key={index} style={{padding: '12px 0', borderBottom:'1px solid var(--border, #e1e5e4)'}}>
+        : bookingList.rows.map((row, index) => <section key={index} className={styles.bookingRow}>
           <h3>{row.unit_name ?? row.room_name ?? 'Room assignment unavailable'}</h3>
           {row.unit_name && row.room_name && row.room_name !== row.unit_name && <p className={styles.note}>Accounting room: {row.room_name}</p>}
           <p><strong>{beds24BookingUrl(row.beds24_booking_id) ? <a href={beds24BookingUrl(row.beds24_booking_id)!} target="_blank" rel="noopener noreferrer" aria-label={`Open Beds24 booking for ${row.guest_name ?? 'this guest'}`} style={{color:'var(--accent, #176b57)',textDecoration:'underline'}}>{row.guest_name ?? 'Open booking in Beds24'}</a> : row.guest_name ?? 'Guest name unavailable'}</strong> · {row.guest_count === null ? 'Guest count unavailable' : row.guest_count + ' booked guests'}</p>
