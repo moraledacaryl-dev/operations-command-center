@@ -211,3 +211,9 @@
   .cardActions .route { min-height: 1.75rem; }
   .caption { margin-bottom: .35rem; }
 }
+
+/* Long guest names and exact currency values remain readable inside the
+   existing drawer and six-panel dashboard without widening the route. */
+.bookingRow { min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--border, #e1e5e4); overflow-wrap: anywhere; }
+.drawerRows .line dd { overflow-wrap: anywhere; }
+@media (min-width: 951px) { .headerInfo { max-width: min(33vw, 24rem); } }
