@@ -59,3 +59,7 @@ a.workspaceCard:hover .cardTitle{color:var(--ops-accent)}
 :global(#operations-app-root) .departmentPage :global(.ops-page-heading){display:flex!important;flex-direction:row!important;justify-content:space-between!important}
 @media(max-width:760px){:global(#operations-app-root) .departmentPage .hero h2{font-size:24px!important}}
 @media(max-width:520px){:global(#operations-app-root) .departmentPage :global(.ops-stat){padding:14px 12px;gap:8px}:global(#operations-app-root) .departmentPage :global(.ops-stat-detail){display:none}:global(#operations-app-root) .departmentPage :global(.ops-stat-label){min-height:0}}
+
+/* Long department names must not force the workspace past the viewport. */
+.departmentIdentity>div{min-width:0}
+.departmentPage .hero h2{overflow-wrap:anywhere}
