@@ -211,6 +211,9 @@ export default function ReceptionPage() {
   const [shiftSubmitting, setShiftSubmitting] = useState(false);
   const shiftInFlight = useRef(false);
   const shiftRequest = useRef<string | null>(null);
+  // In-memory only: an intentional visit to the closing count can return
+  // to the exact same named work-session draft, never another staff member.
+  const resumeClosingAfterCash = useRef(false);
   const shiftIntent = useRef<{employeeId:number; mode:'start'|'end'; previousId:number|null; activeId:number|null} | null>(null);
   const [closedShiftNotice, setClosedShiftNotice] = useState(false);
   const [shiftError, setShiftError] = useState('');
@@ -267,6 +270,15 @@ export default function ReceptionPage() {
 
   function openShiftDrawer(mode: 'start' | 'end') {
     if (shiftInFlight.current) return;
+    const previous = shiftIntent.current;
+    const resume = mode === 'end' && resumeClosingAfterCash.current && employee && workSession && activeShift &&
+      previous?.mode === 'end' && previous.employeeId === employee.id &&
+      previous.previousId === workSession.last_session_id && previous.activeId === activeShift.id;
+    resumeClosingAfterCash.current = false;
+    if (resume) {
+      setDrawer('end');
+      return;
+    }
     setFirstReview(false);
     setSecondReview(false);
     setHandoverNote('');
@@ -291,9 +303,36 @@ export default function ReceptionPage() {
       setShiftError('');
       shiftRequest.current = null;
       shiftIntent.current = null;
+      resumeClosingAfterCash.current = false;
       setClosedShiftNotice(false);
     }
   }, [employee?.id]);
+
+  // Discard abandoned cash-return drafts on any identity/session transition,
+  // including an unavailable snapshot. Never retain or submit them to a new
+  // session even if the same staff account later returns.
+  useEffect(() => {
+    const intent = shiftIntent.current;
+    if (resumeClosingAfterCash.current && (!intent ||
+        intent.employeeId !== employee?.id || intent.previousId !== workSession?.last_session_id ||
+        intent.activeId !== (activeShift?.id ?? null))) {
+      resumeClosingAfterCash.current = false;
+      shiftIntent.current = null;
+      setFirstReview(false);
+      setSecondReview(false);
+      setHandoverNote('');
+      setShiftError('');
+    }
+  }, [employee?.id, workSession?.last_session_id, activeShift?.id]);
+
+  function goToClosingCash() {
+    const intent = shiftIntent.current;
+    resumeClosingAfterCash.current = Boolean(intent?.mode === 'end' && employee && workSession && activeShift &&
+      intent.employeeId === employee.id && intent.previousId === workSession.last_session_id &&
+      intent.activeId === activeShift.id);
+    setDrawer(null);
+    window.setTimeout(() => document.getElementById('record-closing-cash')?.focus(), 0);
+  }
 
   async function saveShift() {
     if (!employee || !workSession || !firstReview || !secondReview || shiftInFlight.current || (drawer === 'end' && closingCountPending)) return;
@@ -326,6 +365,7 @@ export default function ReceptionPage() {
       setDrawer(null);
       shiftRequest.current = null;
       shiftIntent.current = null;
+      resumeClosingAfterCash.current = false;
       // Logout revokes all sessions for the account. Never auto-revoke a
       // newer work session from a delayed/retried close in another tab.
       if (mode === 'end' && getStoredUser()?.id === expectedEmployee) setClosedShiftNotice(true);
@@ -555,7 +595,7 @@ export default function ReceptionPage() {
       {employee?.role === 'owner' && <RouteLink href="/owner-notices">Publish and review notices</RouteLink>}
       <OwnerNoticeInbox {...ownerInbox} />
     </Drawer>
-    <Drawer item={(drawer === 'start' || drawer === 'end') && snapshot ? {} : null} title={drawer === 'start' ? 'Open your shift' : 'Close your shift'} onClose={() => { if (!shiftSubmitting) setDrawer(null); }} showSupplemental={false}>
+    <Drawer item={(drawer === 'start' || drawer === 'end') && snapshot ? {} : null} title={drawer === 'start' ? 'Open your shift' : 'Close your shift'} onClose={() => { if (!shiftSubmitting) { resumeClosingAfterCash.current = false; setDrawer(null); } }} showSupplemental={false}>
       <div className={styles.checklist}>
         {workSession ? <>
           <p>Record your Operations work session. This does not clock payroll or confirm Accounting cash.</p>
@@ -563,7 +603,7 @@ export default function ReceptionPage() {
           <label><input type="checkbox" checked={secondReview} disabled={shiftSubmitting} onChange={e => setSecondReview(e.target.checked)} /> {drawer === 'start' ? 'Reviewed today’s arrivals and priorities' : 'Reviewed the handover for the next staff member'}</label>
           {drawer === 'end' && <label>Handover note (optional)<textarea maxLength={2000} value={handoverNote} disabled={shiftSubmitting} onChange={e => setHandoverNote(e.target.value)} /></label>}
           <p className={styles.note}>Physical counts are separate from Accounting reconciliation. Complete the assigned Accounting workflow separately.</p>
-          {drawer === 'end' && closingCountPending && <p role="status">Record closing cash under Daily Transactions before ending drawer custody. <button type="button" className="btn secondary" onClick={() => { setDrawer(null); window.setTimeout(() => document.getElementById('record-closing-cash')?.focus(), 0); }}>Go to closing cash</button></p>}
+          {drawer === 'end' && closingCountPending && <p role="status">Record closing cash under Daily Transactions. Return to End Shift; your checklist stays here for this session. <button type="button" className="btn secondary" onClick={goToClosingCash}>Go to closing cash</button></p>}
           {shiftError && <p role="alert">{shiftError}</p>}
           <button type="button" className="btn primary" disabled={shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? (!activeShift || closingCountPending) : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Confirm closing'}</button>
         </> : <>
