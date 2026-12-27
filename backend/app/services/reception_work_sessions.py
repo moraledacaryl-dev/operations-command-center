@@ -1,5 +1,6 @@
 """Named, idempotent operational shift checklist; never posts money or attendance."""
 import os
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -52,13 +53,25 @@ def _latest_id(db, user_id):
     return db.query(models.ReceptionWorkSession.id).filter_by(user_id=user_id).order_by(models.ReceptionWorkSession.id.desc()).limit(1).scalar()
 
 
+def _unresolved_due_tasks(db, user, now):
+    # Use the same named and permission-scoped personal task query as My Work;
+    # include overdue and waiting/review tasks even when omitted from the
+    # three-item dashboard preview. Tasks without a deadline are not assumed due.
+    from ..routers.my_work import PROPERTY_TIMEZONE, active_personal_tasks
+    tomorrow = now.astimezone(PROPERTY_TIMEZONE).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    return active_personal_tasks(db, user).filter(models.Task.due_date < tomorrow).count()
+
+
 def snapshot(db, user):
     if not enabled():
         return None
     latest = db.query(models.ReceptionWorkSession).filter_by(user_id=user.id).order_by(
         models.ReceptionWorkSession.id.desc()).first()
-    return {"active": _present(latest) if latest and latest.ended_at is None else None,
-            "last_session_id": latest.id if latest else None}
+    active = _present(latest) if latest and latest.ended_at is None else None
+    result = {"active": active, "last_session_id": latest.id if latest else None}
+    if active:
+        result["unresolved_due_tasks"] = _unresolved_due_tasks(db, user, utc_now())
+    return result
 
 
 def _check(db, user, expected_id):
@@ -148,6 +161,8 @@ def end(db, user, session_id, payload: EndSession):
     now = utc_now()
     if now < row.started_at:
         raise HTTPException(409, "Work session time needs review.")
+    if _unresolved_due_tasks(db, user, now) and not payload.handover_note.strip():
+        raise HTTPException(422, "Add a handover note for your unresolved due tasks before ending this shift.")
     # Claim the close before writing its optional handover. This protects
     # SQLite and repeat requests even when row locking is unavailable.
     changed = db.query(models.ReceptionWorkSession).filter_by(id=row.id, ended_at=None).filter(
