@@ -14,7 +14,7 @@ import { api, Entity } from '@/lib/api';
 import { TrainingStorageGate } from './TrainingStorageGate';
 import { Capability, hasCapability } from '@/lib/capabilities';
 import { loginPath, passwordChangePath, receptionReturnFromLocation } from '@/lib/auth-return';
-import { canOpenReception, landingPathForUser, clearStoredUser, DEPARTMENT_CHANGE_EVENT, getCurrentDepartmentId, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
+import { canOpenReception, dashboardPathForUser, landingPathForUser, clearStoredUser, DEPARTMENT_CHANGE_EVENT, getCurrentDepartmentId, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
 
 type NavItem = { href: string; label: string; shortLabel?: string; icon: IconName; badge?: number; departmentId?: number };
 type AdminNavItem = NavItem & { capability?: Capability; ownerOnly?: boolean };
@@ -123,12 +123,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => { try { setCompact(localStorage.getItem('ops-sidebar-compact') === 'true'); } catch { /* Storage is optional. */ } }, []);
   const isLogin = path === '/login' || path === '/change-password';
   const trainingMode = process.env.NEXT_PUBLIC_TRAINING_MODE === 'true';
-  const canOpenReceptionNav = canSeeAllDepartments || user?.departments?.some((department: Entity) => department.name === 'Front Desk');
+  const canOpenReceptionNav = trainingMode ? canSeeAllDepartments || user?.departments?.some((department: Entity) => department.name === 'Front Desk') : Boolean(user && canOpenReception(user));
+  const dashboardHref = !trainingMode && user ? dashboardPathForUser(user, deptId) : '/';
+  const dashboardItem: NavItem = trainingMode ? homeItems[0] : { href: dashboardHref, label: 'Dashboard', icon: 'home' };
   const receptionNav: NavItem[] = [
-    ...(canOpenReceptionNav ? [{ href: '/reception', label: 'Dashboard', icon: 'rooms' as const }] : []),
+    ...(canOpenReceptionNav && (trainingMode || dashboardHref !== '/reception') ? [{ href: '/reception', label: trainingMode ? 'Dashboard' : 'Front Desk', icon: 'rooms' as const }] : []),
     ...(canReceive ? [{ href: '/expected-deliveries', label: 'Expected deliveries', icon: 'check' as const }] : []),
   ];
-  const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), ...homeItems.slice(0,2), ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2)];
+  const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), dashboardItem, homeItems[1], ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2)];
   const isKnownRoute = ['/', '/reception', '/owner-notices', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/stock-requests', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
 
   useEffect(() => {
@@ -220,7 +222,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const teamItems: NavItem[] = workspaceOptions.flatMap((department: Entity) => {
     const name = String(department.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     if (!['bar', 'cafe', 'kitchen'].includes(name)) return [];
-    return [{ href: name === 'bar' ? '/bar' : `/departments?dept=${Number(department.id)}`,
+    const href = name === 'bar' ? '/bar' : `/departments?dept=${Number(department.id)}`;
+    if (!trainingMode && href === dashboardHref) return [];
+    return [{ href,
       label: name === 'cafe' ? 'Café' : name === 'kitchen' ? 'Kitchen' : 'Bar',
       icon: 'guests' as const, departmentId: Number(department.id) }];
   });
@@ -236,8 +240,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   function changeDept(value: string) {
     const id = Number(value);
+    if (!Number.isSafeInteger(id) || id < 1 || !workspaceOptions.some((department: Entity) => Number(department.id) === id)) return;
     setCurrentDepartmentId(id);
-    if (path.startsWith('/departments')) router.push(`/departments?dept=${id}`);
+    if (!trainingMode && user && !['owner', 'admin', 'manager'].includes(String(user.role).toLowerCase())) {
+      router.push(dashboardPathForUser(user, id));
+    } else if (path.startsWith('/departments')) router.push(`/departments?dept=${id}`);
   }
 
   async function logout() {
@@ -263,8 +270,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   </div>;
 
   const allNavItems = [...homeNavigationItems, ...teamItems, ...workItems, ...operationsItems, ...decisionItems, ...contentItems, ...peopleItems, ...activityItems, ...visibleAdminItems];
+  const dashboardActive = dashboardHref.startsWith('/departments?dept=') ? path === '/departments' && dashboardHref === `/departments?dept=${deptId}` : isActivePath(path, dashboardHref);
   const currentTeam = path === '/departments' ? teamItems.find(item => item.href !== '/bar' && item.departmentId === deptId) : undefined;
-  const currentPage = path==='/expected-deliveries' ? 'Expected deliveries' : path==='/staff-supply-purchases' ? 'Supply purchases' : currentTeam?.label || [...allNavItems].sort((a, b) => b.href.length - a.href.length).find(item => isActivePath(path, item.href))?.label || 'Account';
+  const currentPage = path==='/expected-deliveries' ? 'Expected deliveries' : path==='/staff-supply-purchases' ? 'Supply purchases' : (!trainingMode && dashboardActive ? 'Dashboard' : undefined) || currentTeam?.label || [...allNavItems].sort((a, b) => b.href.length - a.href.length).find(item => isActivePath(path, item.href))?.label || 'Account';
   function toggleCompact() {
     const next = !compact;
     setCompact(next);
@@ -276,17 +284,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div id="operations-app-root" className={`app ops-app${compact ? ' ops-compact' : ''}`}>
       <a className="ops-skip" href="#workspace-main">Skip to content</a>
       <header className="mobile-header">
-        <Link className="ops-brand" href="/"><span className="ops-mark"><Icon name="leaf" /></span><span><strong>Hidden Oasis</strong><small>Operations</small></span></Link>
+        <Link className="ops-brand" href={dashboardHref}><span className="ops-mark"><Icon name="leaf" /></span><span><strong>Hidden Oasis</strong><small>Operations</small></span></Link>
         <button ref={menuRef} className="ops-icon-button" type="button" aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileOpen} aria-controls="mobile-sidebar" onClick={() => setMobileOpen(open => !open)}><Icon name={mobileOpen ? 'close' : 'menu'} /></button>
       </header>
       {mobileOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={closeMobile} />}
       <aside ref={sidebarRef} id="mobile-sidebar" className={`sidebar ops-sidebar ${mobileOpen ? 'open' : ''}`} aria-label="Workspace navigation">
-        <div className="ops-brand-row"><Link className="ops-brand" href="/" aria-label="Hidden Oasis Operations" onClick={closeMobile}><span className="ops-mark"><Icon name="leaf" /></span><span className="ops-brand-copy"><strong>Hidden Oasis</strong><small>Operations</small></span></Link><button className="ops-mobile-close ops-icon-button" aria-label="Close navigation" onClick={closeMobile}><Icon name="close" /></button></div>
+        <div className="ops-brand-row"><Link className="ops-brand" href={dashboardHref} aria-label="Hidden Oasis Operations" onClick={closeMobile}><span className="ops-mark"><Icon name="leaf" /></span><span className="ops-brand-copy"><strong>Hidden Oasis</strong><small>Operations</small></span></Link><button className="ops-mobile-close ops-icon-button" aria-label="Close navigation" onClick={closeMobile}><Icon name="close" /></button></div>
         <div className="ops-workspace-picker">
           {fixedMarketingWorkspace ? <span><span className="ops-status-dot" />Marketing workspace</span> : workspaceOptions.length > 1 ? <label><span>Workspace</span><select value={currentDept?.id || ''} onChange={e => changeDept(e.target.value)}>{workspaceOptions.map((dept: Entity) => <option key={dept.id} value={dept.id}>{dept.name}</option>)}</select></label> : <span><span className="ops-status-dot" />{workspaceName}</span>}
         </div>
         <nav className="ops-nav" aria-label="Main navigation">
-          {homeNavigationItems.map(item => <NavLink key={item.href} item={item} path={path} onNavigate={closeMobile} />)}
+          {homeNavigationItems.map(item => <NavLink key={item.href} item={item} path={path} onNavigate={closeMobile} activeOverride={item === dashboardItem ? dashboardActive : undefined} />)}
           <NavLink item={decisionItems[0]} path={path} onNavigate={closeMobile} />
           <span className="ops-nav-label">Workspace</span>
           {teamItems.map(item => <NavLink key={item.href} item={item} path={path} onNavigate={closeMobile}
@@ -295,7 +303,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <NavLink item={operationsItems[1]} path={path} onNavigate={closeMobile} />
           <NavGroup label="Property" icon="rooms" items={propertyItems} path={path} onNavigate={closeMobile} onExpand={expand} />
           {contentItems.length ? <NavGroup label="Marketing" icon="marketing" items={contentItems} path={path} onNavigate={closeMobile} onExpand={expand} /> : null}
-          <NavLink item={peopleItems[0]} path={path} onNavigate={closeMobile} activeOverride={path === '/departments' && currentTeam ? false : undefined} />
+          <NavLink item={peopleItems[0]} path={path} onNavigate={closeMobile} activeOverride={path === '/departments' && (currentTeam || (!trainingMode && dashboardActive)) ? false : undefined} />
           <NavGroup label="Activity" icon="history" items={[decisionItems[1], ...activityItems.map(item => item.href === '/notifications' ? { ...item, badge: unreadCount } : item)]} path={path} onNavigate={closeMobile} onExpand={expand} />
           {visibleAdminItems.length ? <NavGroup label="Administration" icon="settings" items={visibleAdminItems} path={path} onNavigate={closeMobile} onExpand={expand} /> : null}
           {connectedApps.length > 0 ? <details className="ops-nav-group"><summary title="Connected apps" onClick={expand}><Icon name="external" /><span className="ops-nav-copy">Connected apps</span><Icon className="ops-chevron" name="down" /></summary><div className="ops-subnav">{connectedApps.map(([label, href]) => <a className="ops-nav-link" href={href} key={label} rel="noreferrer" target="_blank"><Icon name="external" /><span>{label}</span></a>)}</div></details> : null}
@@ -319,7 +327,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </TrainingPracticeBoundary>
       </div>
       <nav className="mobile-bottom-nav" aria-label="Quick navigation">
-        {[homeNavigationItems[0], homeNavigationItems[1], workItems[0], decisionItems[0]].map(item => <NavLink key={item.href} item={item} path={path} onNavigate={closeMobile} />)}
+        {[homeNavigationItems[0], homeNavigationItems[1], workItems[0], decisionItems[0]].map(item => <NavLink key={item.href} item={item} path={path} onNavigate={closeMobile} activeOverride={item === dashboardItem ? dashboardActive : undefined} />)}
         <button type="button" aria-label="Open all navigation" onClick={() => setMobileOpen(true)}><Icon name="menu" /><small>More</small></button>
       </nav>
     </div>
