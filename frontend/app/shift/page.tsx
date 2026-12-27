@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { api, Entity } from '@/lib/api';
 import { Drawer } from '@/components/Drawer';
 import { Tabs } from '@/components/Tabs';
@@ -22,6 +23,14 @@ function formatStamp(value?: string) {
 }
 
 export default function ShiftPage() {
+  const requested = useSearchParams().get('dept');
+  if (requested !== null && (!/^[1-9]\d*$/.test(requested) || !Number.isSafeInteger(Number(requested)))) {
+    return <><Top title="Shift handover" /><p role="alert">This handover link has an invalid department.</p></>;
+  }
+  return <ShiftHandover key={requested ?? 'current'} requestedDepartment={requested === null ? null : Number(requested)} />;
+}
+
+function ShiftHandover({ requestedDepartment }: { requestedDepartment: number | null }) {
   const [items, setItems] = useState<Entity[]>([]);
   const [selected, setSelected] = useState<Entity | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -35,8 +44,13 @@ export default function ShiftPage() {
   const [error, setError] = useState('');
   const [actionNote, setActionNote] = useState('');
   const [loading, setLoading] = useState(true);
-  const { departmentId, hydrated } = useActiveDepartment();
-  const canManageWork = hasCapability(getStoredUser(), 'manage_department');
+  const { departmentId: activeDepartment, hydrated } = useActiveDepartment();
+  const departmentId = requestedDepartment ?? activeDepartment;
+  const user = getStoredUser();
+  const canManageWork = hasCapability(user, 'manage_department');
+  const requestedName = Array.isArray(user?.departments)
+    ? user.departments.find((department: Entity) => Number(department.id) === requestedDepartment)?.name
+    : null;
   const beginRequest = useLatestRequest();
 
   const openCreate = useCallback(() => {
@@ -96,6 +110,7 @@ export default function ShiftPage() {
 
   return <div className="ops-module">
     <Top title="Shift handover" right={canManageWork ? <button data-testid="create-shift" className="btn" onClick={() => setShowAdd(value => !value)}><Icon name="plus" />New handover</button> : null} />
+    {requestedDepartment !== null && !error ? <p className="muted">Viewing handover for {requestedName || `department ${requestedDepartment}`}.</p> : null}
     <WorkspaceStats items={[
       { label: 'Open notes', value: error ? null : unresolved, icon: 'shift' },
       { label: 'Urgent', value: error ? null : urgent, icon: 'clock', attention: true },
