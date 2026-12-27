@@ -1,5 +1,17 @@
 # Reception room list from existing Accounting mirror
 
+## Front Desk quick guide
+
+1. Sign in to Operations with your own account. If prompted, change your temporary password and sign in again. Front Desk opens the Reception dashboard.
+2. On **Rooms & Guests**, choose **View known rooms & guests**. The list opens on the dashboard and shows booked guest counts, scheduled arrivals and departures, overnight stays, and the sync time for each booking.
+3. Use the list as a partial schedule. A room label may be a room type. An unconfirmed unit or unavailable balance should be checked in the booking system. Scheduled checkout does not mean the guest has left, and missing bookings do not mean rooms are vacant.
+
+Close the list to return to the same dashboard. Keep using the existing housekeeping, My Work, and Handover screens. From the Owner stays visible for announcements and optional acknowledgement.
+
+## Release and access notes
+
+Production activation for Accounting property `253718` passed on December 27, 2026. The live list is restricted to the three approved named Front Desk logins and one verified owner account. The existing access to other Reception panels continues to use its original permissions. The room list opens only after the account completes any required password change. [Protected activation verification](https://github.com/moraledacaryl-dev/hidden-oasis-staff-payroll/actions/runs/52089914041)
+
 Default-off `RECEPTION_ACCOUNTING_BOOKING_MIRROR_LIST_ENABLED=true` only after explicit scope
 approval and successful live validation. Requires the already enabled property-scoped booking
 evidence path, existing independent key and explicit named list plus canonical Staff identity.
