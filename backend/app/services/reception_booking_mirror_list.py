@@ -124,7 +124,7 @@ def booking_mirror_list(db, user_id: int):
                         return None
                     if status not in (None, "confirmed", "checked_in", "checked_out"):
                         return None
-                    if folio_balance is not None and (not isinstance(folio_balance, str) or not re.fullmatch(r"-?[0-9]{1,7}\\.[0-9]{2}", folio_balance)):
+                    if folio_balance is not None and (not isinstance(folio_balance, str) or not re.fullmatch(r"-?[0-9]{1,7}\.[0-9]{2}", folio_balance)):
                         return None
                     sanitized.update(accounting_booking_ref=ref, accounting_status=status,
                                      accounting_folio_balance_php=folio_balance)
