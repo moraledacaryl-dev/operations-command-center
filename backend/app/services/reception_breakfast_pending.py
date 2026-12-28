@@ -35,6 +35,7 @@ def _configured(user_id):
         os.getenv(name, "").strip() for name in (
             "RECEPTION_STAFFING_KEY", "RECEPTION_ACCOUNTING_CASH_KEY", "RECEPTION_ACCOUNTING_DRAWER_KEY",
             "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY",
+            "PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY",
         )
     }
     if key in forbidden_keys:

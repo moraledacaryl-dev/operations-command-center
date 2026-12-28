@@ -23,6 +23,9 @@ def test_private_named_list_and_payload_minimization(monkeypatch):
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_LIST_ENABLED", "true")
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_PROPERTY_ID", "253718")
     assert service.booking_mirror_list(None, 2) is None
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY", KEY)
+    assert service.booking_mirror_list(None,1) is None
+    monkeypatch.delenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY")
     result = service.booking_mirror_list(None,1)
     assert result["rows"][0]["guest_name"] == "Fictional Guest"
     assert "email" not in result["rows"][0]

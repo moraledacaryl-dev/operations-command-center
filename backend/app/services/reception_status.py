@@ -43,6 +43,7 @@ def _configured(prefix, user_id, path):
         return None
     other_keys = {os.getenv(s, "").strip() for s in (
         "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY", "RECEPTION_ACCOUNTING_CASH_KEY", "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY",
+        "PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY",
     ) if s != prefix + "_KEY"}
     if key in other_keys:
         return None
