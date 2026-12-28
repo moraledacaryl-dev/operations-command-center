@@ -53,7 +53,7 @@ def booking_source_evidence(db, user_id: int):
     allowed_host = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_HOST", "accounting.hiddenoasis.app").strip().lower()
     key = os.getenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "").strip()
     other_keys = {os.getenv(name, "").strip() for name in ("RECEPTION_ACCOUNTING_CASH_KEY",
-                  "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY", "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY")}
+                  "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY", "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY", "PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY")}
     if (not HOST.fullmatch(allowed_host) or len(key) < 32 or
             len(set(key)) < 12 or not re.fullmatch(r"[!-~]+", key) or key.casefold().startswith(("changeme", "replace", "placeholder")) or
             key in other_keys):

@@ -44,7 +44,7 @@ def test_default_off_user_allowlist_property_and_keys(monkeypatch):
     assert service.booking_schedule_snapshot(None, 1) is None
     monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_USER_IDS", "1")
     for name in ("RECEPTION_ACCOUNTING_CASH_KEY", "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY",
-                 "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY"):
+                 "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY", "PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY"):
         monkeypatch.setenv(name, KEY)
         assert service.booking_schedule_snapshot(None, 1) is None
         monkeypatch.delenv(name)

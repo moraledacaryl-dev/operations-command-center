@@ -225,10 +225,14 @@ def _source_keys() -> Dict[str, str]:
                 status_code=503,
                 detail="Integration source credentials must be unique",
             )
+        if os.getenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY", "").strip() in credentials.values():
+            raise HTTPException(status_code=503, detail="Integration source credentials must be unique")
         return credentials
 
     environment = os.getenv("ENVIRONMENT", "development").strip().lower()
     legacy = os.getenv("INTEGRATION_API_KEY", "").strip()
+    if legacy and legacy == os.getenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY", "").strip():
+        raise HTTPException(status_code=503, detail="Integration source credentials must be unique")
     if environment in {"prod", "production"} and legacy:
         raise HTTPException(
             status_code=503,

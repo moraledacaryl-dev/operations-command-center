@@ -69,8 +69,18 @@ def parent_pool_payments():
         "RECEPTION_ACCOUNTING_CASH_KEY", "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY",
         "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY", "POOL_ADMISSION_RECEIPT_SOURCE_KEY",
         "RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY", "ACCOUNTING_POOL_RECEIPTS_KEY",
-        "PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_KEY",
+        "PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_KEY", "ACCOUNTING_STAFF_PURCHASE_KEY",
+        "INVENTORY_STOCK_REQUEST_ROSTER_KEY", "OPERATIONS_STOCK_REQUEST_COMMAND_KEY",
+        "ROOM_USAGE_COMMAND_KEY", "OPERATIONS_DELIVERY_COMMAND_KEY",
+        "INVENTORY_DELIVERY_ROSTER_KEY", "INVENTORY_STAFF_PURCHASE_REVIEW_KEY",
     )}
+    try:
+        source_keys = json.loads(os.getenv("INTEGRATION_API_KEYS_JSON", "") or "{}", object_pairs_hook=_unique_fields)
+        if not isinstance(source_keys, dict):
+            return None
+        other_keys.update(v.strip() for v in source_keys.values() if isinstance(v, str))
+    except (ValueError, TypeError):
+        return None
     if (not 32 <= len(key) <= 256 or len(set(key)) < 12 or not re.fullmatch(r"[!-~]+", key)
             or _is_placeholder(key) or key in other_keys):
         return None
