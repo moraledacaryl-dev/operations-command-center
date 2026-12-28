@@ -34,7 +34,8 @@ def _source(actor):
         'INVENTORY_STOCK_REQUEST_ROSTER_KEY','OPERATIONS_STOCK_REQUEST_COMMAND_KEY','ROOM_USAGE_COMMAND_KEY',
         'OPERATIONS_DELIVERY_COMMAND_KEY','INVENTORY_DELIVERY_ROSTER_KEY','INVENTORY_STAFF_PURCHASE_REVIEW_KEY',
         'RECEPTION_POS_SUMMARY_KEY','RECEPTION_STAFFING_KEY','RECEPTION_ACCOUNTING_CASH_KEY',
-        'RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY','RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY','ACCOUNTING_POOL_RECEIPTS_KEY')}
+        'RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY','RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY','ACCOUNTING_POOL_RECEIPTS_KEY',
+        'PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY')}
     try:
         source_keys=json.loads(os.getenv('INTEGRATION_API_KEYS_JSON','') or '{}',object_pairs_hook=_pairs)
         if not isinstance(source_keys,dict):return None
@@ -103,12 +104,21 @@ def decode(data,window,mapping,now):
     return domain.ReceiptSnapshot('accounting_admission_receipts',window.key,start,end,fetched,mapping,True,tuple(receipts))
 
 
-def fetch_snapshot(actor,window,now):
+def _window_source(actor, window):
     source=_source(actor)
     slug=os.getenv('RECEPTION_ACCOUNTING_POOL_RECEIPTS_WINDOW_SLUG','').strip()
     if (not source or not re.fullmatch(r'[a-z][a-z0-9-]{0,24}',slug)
-            or window.key!=window.business_date.isoformat()+':'+slug
-            or domain.utc(now)<domain.utc(window.ends_at)):return None
+            or window.key!=window.business_date.isoformat()+':'+slug):return None
+    return source
+
+
+def register_available(actor, window):
+    return _window_source(actor, window) is not None
+
+
+def fetch_snapshot(actor,window,now):
+    source = _window_source(actor, window)
+    if not source or domain.utc(now)<domain.utc(window.ends_at):return None
     url,key,mapping=source
     try:
         payload=_fetch(url+'/'+window.business_date.isoformat(),key)

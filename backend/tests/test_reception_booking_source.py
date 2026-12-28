@@ -51,6 +51,9 @@ def test_scope_default_off_allowlist_and_exact_destination(monkeypatch):
     assert service.booking_source_evidence(None, 1) is None
     assert calls == []
     monkeypatch.delenv("RECEPTION_ACCOUNTING_CASH_KEY")
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY", KEY)
+    assert service.booking_source_evidence(None, 1) is None and calls == []
+    monkeypatch.delenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY")
     result = service.booking_source_evidence(None, 1)
     assert calls == [(URL, KEY)]
     assert result["complete_manifest_verified"] is False and result["source_heartbeat_at"] is None

@@ -30,6 +30,7 @@ type Review = {
   security_revision: number; reception_revision: number;
   security_original: Counts; reception_original: Counts;
   security_corrected: Counts; reception_corrected: Counts; count_difference: Counts;
+  register_link_allowed?: boolean;
   payment_unavailable_reason: string | null;
   payment_evidence: {
     quantities: Partial<Counts>; net_cash_centavos: number; net_online_centavos: number;
@@ -123,6 +124,10 @@ function OwnerReviewCard({ data, blocked, onCorrect }:{
       <span>Reception: {data.reception_submitted ? 'Submitted' : 'Not submitted'}</span></div>
     {!data.independent && <p role="alert" className={styles.notice}>The same staff identity counted on both sides. Review assignments.</p>}
     {!data.payment_evidence && <p role="status" className={styles.notice}>Payments unavailable: {data.payment_unavailable_reason || 'Verify the pool receipt source first.'} No amount or paid quantity is assumed.</p>}
+    {data.register_link_allowed && <div className={styles.row}>
+      <a href={'https://accounting.hiddenoasis.app/pool-day-close?pool_day='+encodeURIComponent(data.business_date)}
+        referrerPolicy="no-referrer">Review Pool register in Accounting</a>
+    </div>}
     {data.payment_evidence && <div className={styles.row}><span>Confirmed net cash {pesos(data.payment_evidence.net_cash_centavos)}</span>
       <span>Confirmed net online {pesos(data.payment_evidence.net_online_centavos)}</span></div>}
     <div className={styles.tableWrap}><table><thead><tr><th scope="col">Category</th><th scope="col">Security</th><th scope="col">Reception</th><th scope="col">Difference</th><th scope="col">Paid guests</th></tr></thead>

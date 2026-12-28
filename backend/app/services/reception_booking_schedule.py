@@ -58,7 +58,7 @@ def booking_schedule_snapshot(db, user_id: int):
     key = os.getenv("RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY", "").strip()
     other_keys = {os.getenv(name, "").strip() for name in (
         "RECEPTION_ACCOUNTING_CASH_KEY", "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY",
-        "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY")}
+        "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY", "PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY")}
     if (not re.fullmatch(r"[1-9][0-9]{0,18}", property_id) or int(property_id) > 2**63-1
             or not HOST.fullmatch(host) or len(key) < 32 or not re.fullmatch(r"[!-~]+", key)
             or key.casefold().startswith(("changeme", "replace", "placeholder")) or key in other_keys):

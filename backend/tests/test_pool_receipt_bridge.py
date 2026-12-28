@@ -1,9 +1,10 @@
 from datetime import date,datetime,timedelta,timezone
 import copy
+from uuid import uuid4
 import pytest
 from app.services import pool_admissions as domain
 from app.services import pool_receipts_bridge as bridge
-from test_pool_admission_http import pilot,login,write,payload,owner,current,START,CLOSE,KEY,PATH,workspace
+from test_pool_admission_http import pilot,login,write,payload,owner,current,START,CLOSE,KEY,PATH,workspace,ORIGIN
 
 MAPPING='a'*64
 WINDOW=domain.Window(KEY,date(2026,11,3),START,CLOSE,CLOSE+timedelta(hours=1))
@@ -39,12 +40,26 @@ def test_exact_protected_source_only_after_independent_owner_review(pilot,monkey
     assert 'payment_evidence' not in current(client,5).text and not calls
     login(client,6);r=owner(client);assert r.status_code==200,r.text
     shown=r.json()['windows'][0]
+    assert shown['register_link_allowed'] is True
     assert shown['payment_evidence']['quantities']['chargeable_adult']==3
     assert shown['security_minus_paid']['chargeable_adult']==2
     assert shown['payment_evidence']['net_cash_centavos']==45000
     assert len(calls)==1 and calls[0][0]==bridge.PATH+'/2026-11-03'
+    assert shown['status'] == 'difference'
+    correction = {'expected_account_id': 6, 'expected_revision': 2, 'request_id': str(uuid4()),
+                  'category': 'chargeable_adult', 'delta': -2, 'reason': 'Two fictional duplicate entries verified'}
+    for _ in range(2):
+        result = client.post(f'{PATH}/review/{KEY}/security/corrections', headers={'Origin': ORIGIN}, json=correction)
+        assert result.status_code == 200, result.text
+        reviewed = result.json()
+        assert reviewed['status'] == 'matched' and reviewed['security_revision'] == 3
+        assert reviewed['security_original']['chargeable_adult'] == 5
+        assert reviewed['security_corrected']['chargeable_adult'] == 3
+        assert reviewed['payment_evidence']['net_cash_centavos'] == 45000
     monkeypatch.setenv('RECEPTION_ACCOUNTING_POOL_MAPPING_REVISION','b'*64)
     assert owner(client).json()['windows'][0]['payment_evidence'] is None
+    monkeypatch.setenv('RECEPTION_ACCOUNTING_POOL_RECEIPTS_OWNER_IDS','7')
+    assert owner(client).json()['windows'][0]['register_link_allowed'] is False
 
 
 def test_source_off_wrong_owner_wrong_destination_stale_or_malformed(monkeypatch):

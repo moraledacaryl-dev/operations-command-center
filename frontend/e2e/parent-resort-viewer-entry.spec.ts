@@ -5,7 +5,7 @@ const missing: Metric = {state: 'unavailable', value: null, observed_at: null};
 const number: Metric = {state: 'verified', value: 5, observed_at: '2026-12-28T09:45:00+00:00'};
 const sample: ParentOverview = {
   business_date: '2026-12-28',
-  rooms: {total: missing, reported_in_house:{...number,state:'reported'}, registry:{mapped:{...number,value:2},complete:false,names:['Fictional room A','Fictional room B'],catalog_verified_at:'2026-12-28T09:30:00+00:00',booked:{...number,state:'reported',value:2},booked_names:['Fictional room A','Fictional room B']},available:missing, occupied: missing, arrivals: missing, departures: missing, reported_arrivals: number, reported_departures: missing},
+  rooms: {total: missing, reported_in_house:{...number,state:'reported'}, registry:{mapped:{...number,value:2},complete:false,names:['Fictional room A','Fictional room B'],catalog_verified_at:'2026-12-28T09:30:00+00:00',booked:{...number,state:'reported',value:2},booked_names:['Fictional room A','Fictional room B']},available:missing, occupied: missing, arrivals: {...number,value:1}, departures: missing, reported_arrivals: {...number,state:'reported',value:3}, reported_departures: {...number,state:'reported',value:5}},
   pool: {admissions: {...number,state:'reported'}, chargeable: {...number,state:'reported'}, unclassified:{...number,value:1,state:'reported'}, security_categories:{adults:{...number,value:3,state:'reported'},kids:{...number,value:2,state:'reported'},other_chargeable:{...number,value:0,state:'reported'},included_guests:{...number,value:0,state:'reported'},complimentary:{...number,value:0,state:'reported'},reentries:{...number,value:1,state:'reported'},visitors:{...number,value:0,state:'reported'},unclassified:{...number,value:1,state:'reported'}}, window_coverage:{submitted:1,expected:2,complete:false,last_submitted_at:'2026-12-28T09:45:00+00:00'}, pending: missing, payments: {cash:{submitted:missing,verified:missing}, gcash:{submitted:missing,verified:missing}, bank:{submitted:missing,verified:missing}, other:{submitted:missing,verified:missing}}},
   chiller: {sales: missing, pending: missing}, ice_cream: {sales:missing,pending:missing},
 };
@@ -21,7 +21,7 @@ test('viewer direct page entry, no staff navigation, revocation clears old data'
   await page.goto('/resort-overview');
   await expect(page.getByRole('heading', {name:'Resort overview'})).toBeVisible();
   await expect(page.getByRole('heading', {name:'Pool', exact:true})).toBeVisible();
-  await expect(page.getByText('Verified mapped rooms',{exact:true})).toBeVisible();
+  await expect(page.getByText('Verified mapped rooms:',{exact:false})).toBeVisible();
   await expect(page.getByRole('list',{name:'Verified room names'})).toContainText('Fictional room A');
   await expect(page.getByText('Verified mapped subset only', {exact:false})).toBeVisible();
   expect(markers[0]).toBe('true');
@@ -39,7 +39,7 @@ test('viewer direct page entry, no staff navigation, revocation clears old data'
 
 
 for (const viewport of [{width:390,height:844},{width:1536,height:864}]) {
-  test('room-only when unconfigured; enabled unavailable source remains visible at '+viewport.width, async ({page}) => {
+  test('all requested cards remain visible without enabling unconfigured sources at '+viewport.width, async ({page}) => {
     await page.setViewportSize(viewport);
     await page.addInitScript(() => localStorage.setItem('cc_user',JSON.stringify({id:21,role:'resort_viewer'})));
     let enabled = false;
@@ -51,18 +51,61 @@ for (const viewport of [{width:390,height:844},{width:1536,height:864}]) {
     await expect(page.getByRole('heading',{name:'Rooms',exact:true})).toBeVisible();
     await expect(page.getByRole('list',{name:'Verified room names'})).toContainText('Fictional room A');
     await expect(page.locator('.pro-number').filter({has:page.getByText('Reported in-house booking groups',{exact:true})})).toContainText('5');
-    await expect(page.locator('.pro-number').filter({has:page.getByText('Reported booked rooms',{exact:true})})).toContainText('2');
+    await expect(page.locator('.pro-number').filter({has:page.getByText('Booked rooms',{exact:true})})).toContainText('2');
     await expect(page.getByRole('list',{name:'Reported booked room names'})).toContainText('Fictional room B');
     await expect(page.locator('.pro-number').filter({has:page.getByText('Available rooms',{exact:true})})).toContainText('Not available');
-    for(const name of ['Pool','Chiller','Ice cream']) await expect(page.getByRole('heading',{name,exact:true})).toHaveCount(0);
-    await page.screenshot({path:'test-results/ui-audit/parent-room-only-fictional-'+viewport.width+'.png',fullPage:true});
+    for(const name of ['Pool','Chiller','Ice cream']) await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+    await expect(page.getByText('Source not connected yet.',{exact:true})).toHaveCount(3);
+    await expect(page.getByText('Total rooms',{exact:true})).toBeVisible();
+    const arrivals=page.locator('.pro-number').filter({has:page.getByText('Arrivals',{exact:true})});
+    const departures=page.locator('.pro-number').filter({has:page.getByText('Departures',{exact:true})});
+    await expect(arrivals.locator('strong')).toHaveText('3');
+    await expect(arrivals.getByText('Scheduled in Accounting',{exact:true})).toBeVisible();
+    await expect(arrivals.getByText('Confirmed: 1',{exact:false})).toBeVisible();
+    await expect(departures.locator('strong')).toHaveText('5');
+    await expect(departures.getByText('Confirmed:',{exact:false})).toHaveCount(0);
+    await page.screenshot({path:'test-results/ui-audit/parent-all-sections-fictional-'+viewport.width+'.png',fullPage:true});
     enabled=true;
     await page.reload();
     const pool=page.getByRole('region',{name:'Pool admissions and payments'});
     await expect(pool).toBeVisible();
     await expect(pool.getByText('Not available',{exact:true}).first()).toBeVisible();
-    await expect(page.getByRole('heading',{name:'Chiller',exact:true})).toHaveCount(0);
-    await expect(page.getByRole('heading',{name:'Ice cream',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('heading',{name:'Chiller',exact:true})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'Ice cream',exact:true})).toBeVisible();
+    await expect(page.getByText('Source not connected yet.',{exact:true})).toHaveCount(2);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   });
 }
+
+test('partial Pool reports stay distinct from independent verification and the certified register', async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem('cc_user', JSON.stringify({id:21,role:'resort_viewer'})));
+  const reported: Metric = {...number, state:'reported', value:1};
+  const payment = {
+    submitted:{...reported,value:45000}, verified:{...number,value:30000},
+    admissions:{submitted_adults:{...reported,value:3},submitted_kids:{...reported,value:0},
+      verified_adults:{...number,value:2},verified_kids:{...number,value:0}},
+  };
+  let closed = false;
+  await page.route('**/api/parent-resort-overview', route => route.fulfill({json:{
+    ...sample, pool:{...sample.pool, pending:closed ? {...number,value:0} : reported,
+      payments:closed ? {...sample.pool.payments,cash:{submitted:payment.submitted,verified:{...number,value:45000}}}
+        : {...sample.pool.payments,cash:payment}},
+  }}));
+  await page.goto('/resort-overview');
+  const pool = page.getByRole('region',{name:'Pool admissions and payments',exact:true});
+  await expect(pool.getByText('Receipts so far')).toBeVisible();
+  await expect(pool.getByRole('row',{name:/^Cash/})).toContainText('₱450.00');
+  await expect(pool.getByRole('row',{name:/^Cash/})).toContainText('₱300.00');
+  await expect(pool.getByRole('row',{name:/^GCash/})).not.toContainText('₱');
+  await expect(pool.getByText('Register reconciled')).toHaveCount(0);
+  for (const [width,height] of [[1920,1080],[1536,864],[820,1180],[390,844]]) {
+    await page.setViewportSize({width,height});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(await pool.locator('table').evaluate(t=>t.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+    await page.screenshot({path:'test-results/ui-audit/pool-reports-fictional-'+width+'.png',fullPage:true});
+  }
+  closed = true;
+  await page.reload();
+  await expect(pool.getByText('Register reconciled')).toBeVisible();
+  await expect(pool.getByText('Receipts so far')).toHaveCount(0);
+});
