@@ -60,6 +60,13 @@ def submitted_security_count(db, now):
             "submitted_windows": submitted, "expected_windows": len(windows),
             "complete": submitted == len(windows),
             "security_admissions": first_entries, "chargeable_admissions": chargeable,
+            "security_adults": totals[pool.Category.ADULT],
+            "security_kids": totals[pool.Category.CHILD],
+            "security_other_chargeable": totals[pool.Category.OTHER_PAID],
+            "security_included_guests": totals[pool.Category.INCLUDED_GUEST],
+            "security_complimentary": totals[pool.Category.COMPLIMENTARY],
+            "security_reentries": totals[pool.Category.REENTRY],
+            "security_visitors": totals[pool.Category.VISITOR],
             "unclassified_entries": totals[pool.Category.UNKNOWN],
         }
     except SQLAlchemyError:

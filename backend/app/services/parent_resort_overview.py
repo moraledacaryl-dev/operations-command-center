@@ -104,7 +104,8 @@ def _reported(source, schedule, now):
 def _security_projection(source, now):
     """Submitted window count can be reported without claiming a full day."""
     fallback = {"admissions": _measure(source, "security_admissions", "complete_security_admissions", now),
-                "chargeable": _empty(), "unclassified": _empty(), "window_coverage": None}
+                "chargeable": _empty(), "unclassified": _empty(), "window_coverage": None,
+                "security_categories": None}
     if not isinstance(source, dict) or source.get("coverage") != "security_submitted_windows":
         return fallback
     observed = _stamp(source.get("observed_at"), now)
@@ -122,14 +123,21 @@ def _security_projection(source, now):
         return fallback
     count = source.get("security_admissions")
     chargeable = source.get("chargeable_admissions")
-    unknown = source.get("unclassified_entries")
-    if (any(type(value) is not int or not 0 <= value <= 100_000 for value in (count, chargeable, unknown))
-            or chargeable > count):
+    fields = {"adults": "security_adults", "kids": "security_kids",
+              "other_chargeable": "security_other_chargeable", "included_guests": "security_included_guests",
+              "complimentary": "security_complimentary", "reentries": "security_reentries",
+              "visitors": "security_visitors", "unclassified": "unclassified_entries"}
+    categories = {key: source.get(field) for key, field in fields.items()}
+    if (any(type(value) is not int or not 0 <= value <= 100_000
+            for value in (count, chargeable, *categories.values()))
+            or chargeable != categories["adults"] + categories["kids"] + categories["other_chargeable"]
+            or count != chargeable + categories["included_guests"] + categories["complimentary"]):
         return fallback
     def reported(value):
         return {"state": "reported", "value": value, "observed_at": observed.isoformat()}
     return {"admissions": reported(count), "chargeable": reported(chargeable),
-            "unclassified": reported(unknown),
+            "unclassified": reported(categories["unclassified"]),
+            "security_categories": {key: reported(value) for key, value in categories.items()},
             "window_coverage": {"submitted": submitted, "expected": expected,
                                 "complete": submitted == expected,
                                 "last_submitted_at": submitted_at.isoformat()}}
@@ -157,7 +165,22 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
         if (verified["value"] is not None and (submitted["value"] is None
                 or verified["value"] > submitted["value"])):
             submitted, verified = _empty(), _empty()
-        pool_methods[method] = {"submitted": submitted, "verified": verified}
+        # Optional exact typed receipt quantities. Absence is not zero, and
+        # verified adults/kids are a subset of the submitted quantities for
+        # that method. Never infer quantities from pesos or prices.
+        ages = {}
+        for age in ("adults", "kids"):
+            provisional = (_measure(pool_payment, f"{method}_submitted_{age}",
+                                    "complete_pool_receipt_evidence", now)
+                           if submitted["value"] is not None else _empty())
+            confirmed = (_measure(pool_payment, f"{method}_verified_{age}",
+                                  "complete_pool_receipt_evidence", now)
+                         if verified["value"] is not None else _empty())
+            if (confirmed["value"] is not None and (provisional["value"] is None
+                    or confirmed["value"] > provisional["value"])):
+                provisional, confirmed = _empty(), _empty()
+            ages[f"submitted_{age}"], ages[f"verified_{age}"] = provisional, confirmed
+        pool_methods[method] = {"submitted": submitted, "verified": verified, "admissions": ages}
     return {
         "business_date": now.astimezone(ZONE).date().isoformat(),
         "rooms": {

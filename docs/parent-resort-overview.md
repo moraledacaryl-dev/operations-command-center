@@ -21,9 +21,10 @@ passes are possible). No drill-down or edit controls.
   and only submitted windows for the same Manila business date. It requires
   PARENT_RESORT_OVERVIEW_POOL_COUNT_SOURCE_ENABLED, POOL_ADMISSIONS_ENABLED,
   exact approved property 253718 and the already-reviewed window configuration.
-  It reports first entries (chargeable, included hotel guests, complimentary),
-  chargeable subset and unresolved categories; excludes re-entry and non-chargeable
-  visitors. Partial window coverage is marked explicitly; no unsubmitted count,
+  It reports the original Security adult and kid chargeable categories separately,
+  other chargeable, included hotel guests, complimentary, re-entry, non-chargeable
+  visitors and unresolved categories, and a first-entry total excluding re-entry,
+  visitors and unresolved categories. No price or receipt count is inferred. Partial window coverage is marked explicitly; no unsubmitted count,
   owner adjustments, staff identity, Reception count or money is read back to the viewer.
 - The existing POS station summary is active kitchen/drink ticket counts, not
   completed sales. Do not infer Chiller/Ice Cream sales or money from it.
@@ -60,3 +61,5 @@ The stacked isolation candidate adds the single page, an independent exact role 
 
 The Python projection and fixture component may be adapted after the source
 contracts from the independent pool receipt and pool count PRs are finalized.
+
+Optional parent receipt evidence amounts and explicitly typed adult/kid quantities may be projected per tender only with a complete independently certified source; verified quantities must be subsets of submitted quantities. Until then no payment counts or amounts are fabricated.

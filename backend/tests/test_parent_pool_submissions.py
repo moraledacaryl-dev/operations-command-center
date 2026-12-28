@@ -73,6 +73,9 @@ def test_partial_count_uses_only_submitted_original_security_first_entries(sourc
     evidence = submitted_security_count(db, NOW)
     assert evidence["security_admissions"] == 10
     assert evidence["chargeable_admissions"] == 8
+    assert evidence["security_adults"] == 6 and evidence["security_kids"] == 2
+    assert evidence["security_included_guests"] == 1 and evidence["security_complimentary"] == 1
+    assert evidence["security_reentries"] == 5 and evidence["security_visitors"] == 2
     assert evidence["unclassified_entries"] == 1
     assert not evidence["complete"]
     assert evidence["submitted_windows"] == 1 and evidence["expected_windows"] == 2
@@ -80,6 +83,11 @@ def test_partial_count_uses_only_submitted_original_security_first_entries(sourc
     result = overview_projection(now=NOW, pool_count=evidence)["pool"]
     assert result["admissions"]["state"] == "reported" and result["admissions"]["value"] == 10
     assert result["chargeable"]["value"] == 8
+    assert result["security_categories"]["adults"]["value"] == 6
+    assert result["security_categories"]["kids"]["value"] == 2
+    assert result["security_categories"]["included_guests"]["value"] == 1
+    assert result["security_categories"]["complimentary"]["value"] == 1
+    assert result["security_categories"]["reentries"]["value"] == 5
     assert result["window_coverage"]["complete"] is False
     assert result["payments"]["cash"]["submitted"]["value"] is None
 
@@ -144,8 +152,21 @@ def test_real_parent_route_reads_aggregate_only_after_named_viewer_and_source_ga
     assert response.status_code == 200, response.text
     pool = response.json()["pool"]
     assert pool["admissions"]["value"] == 5
+    assert pool["security_categories"]["adults"]["value"] == 5
+    assert pool["security_categories"]["kids"]["value"] == 0
     assert pool["window_coverage"]["complete"] is False
     assert "PRIVATE NAME" not in response.text and "GUARD" not in response.text
     assert client.get("/api/pool-admissions/owner/windows").status_code == 403
     monkeypatch.setenv("PARENT_RESORT_OVERVIEW_POOL_COUNT_SOURCE_ENABLED", "false")
     assert client.get("/api/parent-resort-overview").json()["pool"]["admissions"]["value"] is None
+
+
+def test_inconsistent_typed_security_total_fails_closed(source):
+    db, (morning, afternoon) = source
+    append(db, morning, "change", "chargeable_adult", 5)
+    append(db, morning, "submit")
+    evidence = submitted_security_count(db, NOW)
+    evidence["security_kids"] = 9  # contradicts the exact ledger total
+    result = overview_projection(now=NOW, pool_count=evidence)["pool"]
+    assert result["admissions"]["value"] is None
+    assert result["security_categories"] is None

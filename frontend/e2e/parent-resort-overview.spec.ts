@@ -3,12 +3,17 @@ import type { ParentOverview, Metric } from '../components/ParentResortOverview'
 
 const current = (value: number): Metric => ({ state: 'verified', value, observed_at: '2026-12-28T09:45:00+00:00' });
 const unavailable: Metric = { state: 'unavailable', value: null, observed_at: null };
+const count = (value: number): Metric => ({state:'reported', value, observed_at:'2026-12-28T09:45:00+00:00'});
 const reported: Metric = { state: 'reported', value: 4, observed_at: '2026-12-28T09:45:00+00:00' };
 const fixture: ParentOverview = {
   business_date: '2026-12-28',
   rooms: { total: current(12), occupied: unavailable, arrivals: unavailable, departures: unavailable, reported_arrivals: reported, reported_departures: unavailable },
-  pool: { admissions: current(23), payments: {
-    cash: { submitted: current(175000), verified: current(150000) },
+  pool: { admissions: count(23), chargeable: count(20), unclassified: count(1),
+    security_categories: {adults:count(12),kids:count(6),other_chargeable:count(2),
+      included_guests:count(2),complimentary:count(1),reentries:count(4),visitors:count(2),unclassified:count(1)},
+    window_coverage:{submitted:1,expected:2,complete:false,last_submitted_at:'2026-12-28T09:45:00+00:00'},
+    payments: {
+    cash: { submitted: current(175000), verified: current(150000), admissions:{submitted_adults:current(6),submitted_kids:current(3),verified_adults:current(5),verified_kids:current(2)} },
     gcash: { submitted: current(50000), verified: current(0) },
     bank: { submitted: current(20000), verified: current(20000) },
     other: { submitted: unavailable, verified: unavailable },
@@ -25,6 +30,12 @@ for (const size of [{width: 1536, height: 864}, {width: 768, height: 1024}, {wid
     await page.goto('/resort-overview');
     await expect(page.getByRole('heading', {name: 'Resort overview'})).toBeVisible();
     await expect(page.getByRole('heading', {name:'Pool', exact:true})).toBeVisible();
+    for (const [label,value] of [['Adults','12'],['Kids','6'],['Total first entries','23']]) {
+      await expect(page.locator('.pro-security-grid .pro-number').filter({has:page.getByText(label,{exact:true})})).toContainText(value);
+    }
+    for (const label of ['Other chargeable','Included guests','Complimentary','Re-entry','Visitors','Unclassified']) await expect(page.getByText(label,{exact:true})).toBeVisible();
+    await expect(page.getByText('1 of 2 windows submitted')).toBeVisible();
+    await expect(page.getByRole('row',{name:/Cash/}).filter({has:page.getByRole('rowheader',{name:'Cash',exact:true})})).toContainText('Adults 6 · Kids 3');
     await expect(page.getByRole('row', {name: /GCash/})).toContainText('₱0.00');
     await expect(page.getByRole('row', {name: /Bank/})).toBeVisible();
     await expect(page.getByText('Out of date', {exact: false})).toBeVisible();

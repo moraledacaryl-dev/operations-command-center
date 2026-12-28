@@ -6,7 +6,7 @@ const number: Metric = {state: 'verified', value: 5, observed_at: '2026-12-28T09
 const sample: ParentOverview = {
   business_date: '2026-12-28',
   rooms: {total: missing, occupied: missing, arrivals: missing, departures: missing, reported_arrivals: number, reported_departures: missing},
-  pool: {admissions: {...number,state:'reported'}, chargeable: {...number,state:'reported'}, unclassified:{...number,value:1,state:'reported'}, window_coverage:{submitted:1,expected:2,complete:false,last_submitted_at:'2026-12-28T09:45:00+00:00'}, pending: missing, payments: {cash:{submitted:missing,verified:missing}, gcash:{submitted:missing,verified:missing}, bank:{submitted:missing,verified:missing}, other:{submitted:missing,verified:missing}}},
+  pool: {admissions: {...number,state:'reported'}, chargeable: {...number,state:'reported'}, unclassified:{...number,value:1,state:'reported'}, security_categories:{adults:{...number,value:3,state:'reported'},kids:{...number,value:2,state:'reported'},other_chargeable:{...number,value:0,state:'reported'},included_guests:{...number,value:0,state:'reported'},complimentary:{...number,value:0,state:'reported'},reentries:{...number,value:1,state:'reported'},visitors:{...number,value:0,state:'reported'},unclassified:{...number,value:1,state:'reported'}}, window_coverage:{submitted:1,expected:2,complete:false,last_submitted_at:'2026-12-28T09:45:00+00:00'}, pending: missing, payments: {cash:{submitted:missing,verified:missing}, gcash:{submitted:missing,verified:missing}, bank:{submitted:missing,verified:missing}, other:{submitted:missing,verified:missing}}},
   chiller: {sales: missing, pending: missing}, ice_cream: {sales:missing,pending:missing},
 };
 

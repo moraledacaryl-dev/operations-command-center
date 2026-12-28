@@ -89,3 +89,19 @@ def test_pool_submitted_verified_subsets_and_no_method_guess():
     assert result["pool"]["payments"]["cash"]["verified"]["value"] == 100
     assert result["pool"]["payments"]["gcash"]["submitted"]["value"] is None
     assert result["pool"]["payments"]["bank"]["submitted"]["value"] is None
+
+
+def test_tender_age_quantities_only_from_exact_source_and_verified_subsets():
+    result = overview_projection(now=NOW, pool_payment=source(
+        "complete_pool_receipt_evidence", currency="PHP",
+        cash_submitted_centavos=25000, cash_verified_centavos=10000,
+        cash_submitted_adults=4, cash_verified_adults=2,
+        cash_submitted_kids=3, cash_verified_kids=4,
+        gcash_submitted_centavos=8000,
+    ))["pool"]["payments"]
+    assert result["cash"]["admissions"]["submitted_adults"]["value"] == 4
+    assert result["cash"]["admissions"]["verified_adults"]["value"] == 2
+    assert result["cash"]["admissions"]["submitted_kids"]["value"] is None
+    assert result["cash"]["admissions"]["verified_kids"]["value"] is None
+    assert result["gcash"]["admissions"]["submitted_adults"]["value"] is None
+    assert result["gcash"]["admissions"]["submitted_kids"]["value"] is None
