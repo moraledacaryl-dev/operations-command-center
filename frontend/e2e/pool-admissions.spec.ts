@@ -4,8 +4,9 @@ const owner = {...security,id:92,name:'Fictional owner',role:'owner'};
 const key = '2026-12-28:day';
 const counts = () => ({chargeable_adult:0,chargeable_child:0,other_chargeable:0,included_guest:0,complimentary:0,reentry:0,non_chargeable_visitor:0,unknown:0});
 
-async function fixture(page:Page, isOwner=false) {
-  const user = isOwner ? owner : security;
+async function fixture(page:Page, isOwner=false, role:'staff'|'lead'|'supervisor'='staff', side:'security'|'reception'='security') {
+  const user = isOwner ? owner : {...security,role, name:side==='security'?'Fictional guard':'Fictional receptionist',
+    departments:[{id:4,name:side==='security'?'Security':'Front Desk',is_primary:true}]};
   await page.addInitScript(person => {
     if (!localStorage.getItem('cc_user')) localStorage.setItem('cc_user',JSON.stringify(person));
   }, user);
@@ -19,8 +20,8 @@ async function fixture(page:Page, isOwner=false) {
     if(url.pathname === '/api/pool-admissions') {
       expect(url.searchParams.get('expected_account_id')).toBe(String(user.id));
       if(isOwner) return route.fulfill({json:{name:user.name,account_id:user.id,role:'owner',business_date:'2026-12-28'}});
-      return route.fulfill({json:{name:user.name,account_id:user.id,role:'security',windows:[{
-        window:key,business_date:'2026-12-28',side:'security',revision,submitted:false,counts:tally,
+      return route.fulfill({json:{name:user.name,account_id:user.id,role:side,windows:[{
+        window:key,business_date:'2026-12-28',side,revision,submitted:false,counts:tally,
         can_count:true,can_submit:false,starts_at:'2026-12-28T00:00:00Z',ends_at:'2026-12-28T12:00:00Z',
       }]}});
     }
@@ -86,3 +87,16 @@ test('owner comparison reports payment evidence unavailable, not zero, and fits 
   await expect(page.getByText('Confirmed net cash',{exact:false})).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+
+for (const [role, side] of [['lead','security'], ['lead','reception'], ['supervisor','reception']] as const) {
+  test(`reviewed ${role} in ${side} opens the same blind staff entry`, async({page})=>{
+    await fixture(page,false,role,side);
+    await page.goto('/pool-admissions');
+    await expect(page.getByRole('heading',{name:'Pool Count'})).toBeVisible();
+    await expect(page.getByRole('button',{name:/^Adult\s/})).toBeEnabled();
+    await expect(page.getByRole('region',{name:'Independent count'})).toHaveCount(1);
+    await expect(page.getByText(side==='security'?'Count each actual first entry; classify re-entry separately.':'Count admissions issued at Reception; enter payments in the existing payment form once.')).toBeVisible();
+    await expect(page.getByText(/Payments unavailable|Confirmed net cash|Owner review/)).toHaveCount(0);
+  });
+}
