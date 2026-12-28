@@ -8,6 +8,8 @@ import os
 import re
 from zoneinfo import ZoneInfo
 
+from .. import models
+
 PROPERTY = "253718"
 ZONE = ZoneInfo("Asia/Manila")
 MAX_AGE = timedelta(minutes=2)
@@ -26,6 +28,15 @@ def parent_overview_allowed(user, *, env=None):
     return (getattr(user, "role", None) == ROLE
             and getattr(user, "is_active", False) is True
             and type(getattr(user, "id", None)) is int and user.id in approved)
+
+
+
+
+def parent_viewer_is_isolated(db, user):
+    """Exact grant and no staff department membership are both required."""
+    return (parent_overview_allowed(user) and user.department_id is None
+            and db.query(models.UserDepartment.id).filter(
+                models.UserDepartment.user_id == user.id).first() is None)
 
 
 def _empty(state="unavailable", observed=None):

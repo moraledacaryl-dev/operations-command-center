@@ -28,20 +28,17 @@ passes are possible). No drill-down or edit controls.
   identifiers. Never expose individual transaction or payment recipient details.
   Pool Money is an independent physical box; do not map generic Pool Café.
 
-## Release gates (all held)
+## Release gates (all activation held)
 
-The component and server-side projection are intentionally **unmounted**; no
-route, production flag, source call, new account, or grant was added. Current OCC
-roles include owner/admin/manager/lead/supervisor/staff, none restricted to just
-this page. Before making this available:
+The stacked isolation candidate adds the single page, an independent exact role and named-ID check, and the server endpoint behind the default-off grant. A separate exact-property room-source flag allows reusing the existing private mirror adapter without granting Reception or owner access. No account, grant, production flag, live source call or deployment was performed. Pool and sales sources remain unavailable pending independently verified contracts. Before making this available:
 
-1. Create a dedicated `resort_viewer` role with isolated per-account access,
+1. Certify the dedicated `resort_viewer` role with isolated per-account access,
    explicit owner-approved IDs and a default-off flag. The projection gate is
    not a replacement for comprehensive server/API authorization. Deny all
    other private read and write routes for this role (except exact narrowly
    required auth, password and sign-out endpoints); no staff or owner
    permission borrowing. Apply password-change and session freshness rules.
-2. Mount the single page outside the normal employee navigation (no extra
+2. Verify the single page outside the normal employee navigation (no extra
    app links); direct-login return restricted to the exact page. Serve
    authenticated aggregate data with private/no-store and reload/clear on
    session changes, sign out, permission revocation, page restore, stale/day

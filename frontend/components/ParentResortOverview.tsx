@@ -22,8 +22,8 @@ function display(metric: Metric, currency = false) {
   if (metric.value === null || !Number.isFinite(metric.value) || !['reported', 'verified'].includes(metric.state)) return '—';
   return currency ? money.format(metric.value / 100) : metric.value.toLocaleString('en-PH');
 }
-function Status({ metric }: { metric: Metric }) {
-  const label = { verified: 'Verified', reported: 'Reported only', stale: 'Out of date', unavailable: 'Not available' }[metric.state];
+function Status({ metric, recorded = false }: { metric: Metric; recorded?: boolean }) {
+  const label = { verified: recorded ? 'Recorded' : 'Verified', reported: 'Reported only', stale: 'Out of date', unavailable: 'Not available' }[metric.state];
   const observed = stamp(metric);
   return <span className="pro-status" data-state={metric.state}>{label}{observed ? ' · ' + observed : ''}</span>;
 }
@@ -31,11 +31,11 @@ function NumberCard({ label, metric, currency = false, children }: { label: stri
   return <div className="pro-number"><span className="pro-label">{label}</span><strong>{display(metric, currency)}</strong><Status metric={metric} />{children}</div>;
 }
 function MoneyRow({ label, payment }: { label: string; payment: Payment }) {
-  return <tr><th scope="row">{label}</th><td><strong>{display(payment.submitted, true)}</strong><Status metric={payment.submitted} /></td><td><strong>{display(payment.verified, true)}</strong><Status metric={payment.verified} /></td></tr>;
+  return <tr><th scope="row">{label}</th><td><strong>{display(payment.submitted, true)}</strong><Status metric={payment.submitted} recorded /></td><td><strong>{display(payment.verified, true)}</strong><Status metric={payment.verified} /></td></tr>;
 }
 function showOptional(payment: Payment) { return payment.submitted.state !== 'unavailable' || payment.verified.state !== 'unavailable'; }
 
-/** Presentation-only. Keep unmounted until a dedicated viewer login and aggregate route are certified. */
+/** Presentation-only. Render only behind the dedicated viewer login and aggregate route. */
 export function ParentResortOverview({ data, preview = false }: { data: ParentOverview; preview?: boolean }) {
   return <main className="pro-root">
     <style>{`
@@ -69,11 +69,11 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
             {showOptional(data.pool.payments.bank) && <MoneyRow label="Bank" payment={data.pool.payments.bank} />}
             {showOptional(data.pool.payments.other) && <MoneyRow label="Other" payment={data.pool.payments.other} />}
           </tbody></table>
-          <div className="pro-pending">Receipts pending review: <strong>{display(data.pool.pending)}</strong><Status metric={data.pool.pending} /></div>
+          <div className="pro-pending">Receipts pending review: <strong>{display(data.pool.pending)}</strong><Status metric={data.pool.pending} recorded /></div>
           <p className="pro-note">Verified is part of submitted. Do not add the columns. Discounts may change the amount per admission.</p>
         </section>
-        <section className="pro-card" aria-label="Chiller sales"><h2>Chiller</h2><NumberCard label="Confirmed sales" metric={data.chiller.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.chiller.pending)}</strong><Status metric={data.chiller.pending} /></div></section>
-        <section className="pro-card" aria-label="Ice cream sales"><h2>Ice cream</h2><NumberCard label="Confirmed sales" metric={data.ice_cream.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.ice_cream.pending)}</strong><Status metric={data.ice_cream.pending} /></div></section>
+        <section className="pro-card" aria-label="Chiller sales"><h2>Chiller</h2><NumberCard label="Confirmed sales" metric={data.chiller.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.chiller.pending)}</strong><Status metric={data.chiller.pending} recorded /></div></section>
+        <section className="pro-card" aria-label="Ice cream sales"><h2>Ice cream</h2><NumberCard label="Confirmed sales" metric={data.ice_cream.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.ice_cream.pending)}</strong><Status metric={data.ice_cream.pending} recorded /></div></section>
       </div>
       <p className="pro-note">Read-only · Philippine time · A dash means the figure is not verified or unavailable.</p>
     </div>
