@@ -5,7 +5,7 @@ const missing: Metric = {state: 'unavailable', value: null, observed_at: null};
 const number: Metric = {state: 'verified', value: 5, observed_at: '2026-12-28T09:45:00+00:00'};
 const sample: ParentOverview = {
   business_date: '2026-12-28',
-  rooms: {total: missing, registry:{mapped:{...number,value:2},complete:false,names:['Fictional room A','Fictional room B'],catalog_verified_at:'2026-12-28T09:30:00+00:00'}, occupied: missing, arrivals: missing, departures: missing, reported_arrivals: number, reported_departures: missing},
+  rooms: {total: missing, reported_in_house:{...number,state:'reported'}, registry:{mapped:{...number,value:2},complete:false,names:['Fictional room A','Fictional room B'],catalog_verified_at:'2026-12-28T09:30:00+00:00'}, occupied: missing, arrivals: missing, departures: missing, reported_arrivals: number, reported_departures: missing},
   pool: {admissions: {...number,state:'reported'}, chargeable: {...number,state:'reported'}, unclassified:{...number,value:1,state:'reported'}, security_categories:{adults:{...number,value:3,state:'reported'},kids:{...number,value:2,state:'reported'},other_chargeable:{...number,value:0,state:'reported'},included_guests:{...number,value:0,state:'reported'},complimentary:{...number,value:0,state:'reported'},reentries:{...number,value:1,state:'reported'},visitors:{...number,value:0,state:'reported'},unclassified:{...number,value:1,state:'reported'}}, window_coverage:{submitted:1,expected:2,complete:false,last_submitted_at:'2026-12-28T09:45:00+00:00'}, pending: missing, payments: {cash:{submitted:missing,verified:missing}, gcash:{submitted:missing,verified:missing}, bank:{submitted:missing,verified:missing}, other:{submitted:missing,verified:missing}}},
   chiller: {sales: missing, pending: missing}, ice_cream: {sales:missing,pending:missing},
 };
@@ -36,3 +36,30 @@ test('viewer direct page entry, no staff navigation, revocation clears old data'
   await expect(page.getByRole('list',{name:'Verified room names'})).toHaveCount(0);
   expect(markers.at(-1)).toBeUndefined();
 });
+
+
+for (const viewport of [{width:390,height:844},{width:1536,height:864}]) {
+  test('room-only when unconfigured; enabled unavailable source remains visible at '+viewport.width, async ({page}) => {
+    await page.setViewportSize(viewport);
+    await page.addInitScript(() => localStorage.setItem('cc_user',JSON.stringify({id:21,role:'resort_viewer'})));
+    let enabled = false;
+    await page.route('**/api/parent-resort-overview',route => route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+      ...sample, sections:{pool:enabled,chiller:false,ice_cream:false},
+      pool:{...sample.pool,admissions:missing,chargeable:missing,security_categories:null,window_coverage:null,pending:missing},
+    })}));
+    await page.goto('/resort-overview');
+    await expect(page.getByRole('heading',{name:'Rooms',exact:true})).toBeVisible();
+    await expect(page.getByRole('list',{name:'Verified room names'})).toContainText('Fictional room A');
+    await expect(page.locator('.pro-number').filter({has:page.getByText('Reported in-house booking groups',{exact:true})})).toContainText('5');
+    for(const name of ['Pool','Chiller','Ice cream']) await expect(page.getByRole('heading',{name,exact:true})).toHaveCount(0);
+    await page.screenshot({path:'test-results/ui-audit/parent-room-only-fictional-'+viewport.width+'.png',fullPage:true});
+    enabled=true;
+    await page.reload();
+    const pool=page.getByRole('region',{name:'Pool admissions and payments'});
+    await expect(pool).toBeVisible();
+    await expect(pool.getByText('Not available',{exact:true}).first()).toBeVisible();
+    await expect(page.getByRole('heading',{name:'Chiller',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('heading',{name:'Ice cream',exact:true})).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+  });
+}

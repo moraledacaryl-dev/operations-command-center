@@ -210,3 +210,21 @@ def test_registry_adapter_default_off_wrong_property_and_key_collision(monkeypat
     monkeypatch.delenv("RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY")
     assert registry.parent_room_registry()["coverage"] == "verified_mapped_room_subset"
     assert calls == [key]
+
+
+def test_room_only_presentation_hides_only_unconfigured_sections(workspace, monkeypatch):
+    client, _ = workspace
+    grant(monkeypatch)
+    for flag in ("POOL_COUNT", "POOL_PAYMENT", "CHILLER", "ICE_CREAM"):
+        monkeypatch.delenv("PARENT_RESORT_OVERVIEW_" + flag + "_SOURCE_ENABLED", raising=False)
+    assert login(client,21).status_code == 200
+    response = client.get("/api/parent-resort-overview").json()
+    assert response["sections"] == {"pool":False,"chiller":False,"ice_cream":False}
+    # Source opted in but currently unavailable: keep the card visible.
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_POOL_COUNT_SOURCE_ENABLED","true")
+    monkeypatch.setenv("POOL_ADMISSIONS_ENABLED","false")
+    response = client.get("/api/parent-resort-overview").json()
+    assert response["sections"] == {"pool":True,"chiller":False,"ice_cream":False}
+    assert response["pool"]["admissions"]["value"] is None
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_CHILLER_SOURCE_ENABLED","true")
+    assert client.get("/api/parent-resort-overview").json()["sections"]["chiller"] is True
