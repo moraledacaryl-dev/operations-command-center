@@ -121,8 +121,8 @@ function OwnerReviewCard({ data, blocked, onCorrect }:{
     {!data.payment_evidence && <p role="status" className={styles.notice}>Payments unavailable: {data.payment_unavailable_reason || 'Verify the pool receipt source first.'} No amount or paid quantity is assumed.</p>}
     {data.payment_evidence && <div className={styles.row}><span>Confirmed net cash {pesos(data.payment_evidence.net_cash_centavos)}</span>
       <span>Confirmed net online {pesos(data.payment_evidence.net_online_centavos)}</span></div>}
-    <div className={styles.tableWrap}><table><thead><tr><th>Category</th><th>Security</th><th>Reception</th><th>Difference</th><th>Paid receipts</th></tr></thead>
-      <tbody>{CATEGORIES.map(key => <tr key={key}><th>{LABELS[key]}</th>
+    <div className={styles.tableWrap}><table><thead><tr><th scope="col">Category</th><th scope="col">Security</th><th scope="col">Reception</th><th scope="col">Difference</th><th scope="col">Paid receipts</th></tr></thead>
+      <tbody>{CATEGORIES.map(key => <tr key={key}><th scope="row">{LABELS[key]}</th>
         <td title={`Original: ${data.security_original[key]}`}>{data.security_corrected[key]}</td>
         <td title={`Original: ${data.reception_original[key]}`}>{data.reception_corrected[key]}</td>
         <td>{data.count_difference[key]}</td><td>{data.payment_evidence?.quantities[key] ?? '—'}</td></tr>)}</tbody>
@@ -130,8 +130,8 @@ function OwnerReviewCard({ data, blocked, onCorrect }:{
     {data.security_minus_paid && data.reception_minus_paid && <details><summary>Paid admission differences</summary>
       <ul>{CATEGORIES.filter(key => key in (data.security_minus_paid || {})).map(key => <li key={key}>{LABELS[key]}: Security {data.security_minus_paid?.[key]}, Reception {data.reception_minus_paid?.[key]}</li>)}</ul></details>}
     <details><summary>Original count and named history ({data.history.length})</summary>
-      <div className={styles.tableWrap}><table><thead><tr><th>Category</th><th>Original Security</th><th>Original Reception</th></tr></thead>
-        <tbody>{CATEGORIES.map(key => <tr key={key}><th>{LABELS[key]}</th><td>{data.security_original[key]}</td><td>{data.reception_original[key]}</td></tr>)}</tbody></table></div>
+      <div className={styles.tableWrap}><table><thead><tr><th scope="col">Category</th><th scope="col">Original Security</th><th scope="col">Original Reception</th></tr></thead>
+        <tbody>{CATEGORIES.map(key => <tr key={key}><th scope="row">{LABELS[key]}</th><td>{data.security_original[key]}</td><td>{data.reception_original[key]}</td></tr>)}</tbody></table></div>
       <ul className={styles.history}>{data.history.map((entry, index) => <li key={index}>
         {new Date(entry.recorded_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })} · {entry.name} · {entry.side} · {entry.action.replaceAll('_',' ')}
         {entry.category ? ` · ${LABELS[entry.category]} ${entry.delta > 0 ? '+' : ''}${entry.delta}` : ''}{entry.reason ? ` · ${entry.reason}` : ''}
