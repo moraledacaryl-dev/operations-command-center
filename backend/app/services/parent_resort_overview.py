@@ -16,15 +16,20 @@ MAX_AGE = timedelta(minutes=2)
 ROLE = "resort_viewer"
 
 
+def approved_parent_ids(*, env=None):
+    env = os.environ if env is None else env
+    ids = env.get("PARENT_RESORT_OVERVIEW_USER_IDS", "").split(",")
+    if not ids or any(not re.fullmatch(r"[1-9][0-9]{0,9}", item.strip()) for item in ids):
+        return set()
+    return {int(item.strip()) for item in ids}
+
+
 def parent_overview_allowed(user, *, env=None):
     """An additional gate, not a substitute for isolated role/API authorization."""
     env = os.environ if env is None else env
     if env.get("PARENT_RESORT_OVERVIEW_ENABLED") != "true":
         return False
-    ids = env.get("PARENT_RESORT_OVERVIEW_USER_IDS", "").split(",")
-    if not ids or any(not re.fullmatch(r"[1-9][0-9]{0,9}", item.strip()) for item in ids):
-        return False
-    approved = {int(item.strip()) for item in ids}
+    approved = approved_parent_ids(env=env)
     return (getattr(user, "role", None) == ROLE
             and getattr(user, "is_active", False) is True
             and type(getattr(user, "id", None)) is int and user.id in approved)
@@ -143,7 +148,33 @@ def _security_projection(source, now):
                                 "last_submitted_at": submitted_at.isoformat()}}
 
 
-def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
+
+def _registry_projection(source, now):
+    if (not isinstance(source, dict) or source.get("property_id") != PROPERTY
+            or source.get("business_date") != now.astimezone(ZONE).date().isoformat()
+            or source.get("coverage") not in {"verified_mapped_room_subset", "complete_verified_room_registry"}):
+        return None
+    stamp = _stamp(source.get("observed_at"), now)
+    proof = _stamp(source.get("catalog_verified_at"), now)
+    count = source.get("physical_room_count")
+    if not stamp or not proof or proof > stamp or type(count) is not int or not 1 <= count <= 512:
+        return None
+    if (now - stamp > MAX_AGE or now - proof >= timedelta(hours=24)
+            or stamp.astimezone(ZONE).date() != now.astimezone(ZONE).date()):
+        return {"mapped": _empty("stale", proof.isoformat()), "complete": False,
+                "names": None, "catalog_verified_at": proof.isoformat()}
+    names = source.get("room_names")
+    if names is not None and (not isinstance(names, list) or len(names) != count
+            or any(not isinstance(name, str) or not name or len(name) > 100
+                   or not name.isprintable() or name.strip() != name for name in names)
+            or len({name.casefold() for name in names}) != count):
+        return None
+    return {"mapped": {"state": "verified", "value": count, "observed_at": stamp.isoformat()},
+            "complete": source["coverage"] == "complete_verified_room_registry",
+            "names": names, "catalog_verified_at": proof.isoformat()}
+
+
+def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None, room_registry=None,
                         pool_count=None, pool_payment=None, chiller=None, ice_cream=None):
     """Project approved source envelopes into an allowlisted, no-PII shape.
 
@@ -181,10 +212,13 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
                 provisional, confirmed = _empty(), _empty()
             ages[f"submitted_{age}"], ages[f"verified_{age}"] = provisional, confirmed
         pool_methods[method] = {"submitted": submitted, "verified": verified, "admissions": ages}
+    registry = _registry_projection(room_registry, now)
+    total = registry["mapped"] if registry and registry["complete"] else _measure(room_units, "physical_room_count", "verified_physical_room_registry", now)
     return {
         "business_date": now.astimezone(ZONE).date().isoformat(),
         "rooms": {
-            "total": _measure(room_units, "physical_room_count", "verified_physical_room_registry", now),
+            "total": total,
+            "registry": registry,
             "occupied": _measure(actual_rooms, "occupied_room_count", "verified_actual_room_state", now),
             "arrivals": _measure(actual_rooms, "confirmed_arrivals", "verified_actual_room_state", now),
             "departures": _measure(actual_rooms, "confirmed_departures", "verified_actual_room_state", now),

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -137,3 +137,73 @@ def test_viewer_route_strips_private_rows(workspace, monkeypatch):
     assert response.status_code == 200
     assert response.json()["rooms"]["reported_arrivals"]["value"] == 1
     assert "PRIVATE NAME" not in response.text and "SECRET BOOKING" not in response.text
+
+
+def test_parent_open_timestamp_is_explicit_throttled_and_owner_only(workspace, monkeypatch):
+    client, session = workspace
+    grant(monkeypatch)
+    now = datetime(2026,12,28,9,45,tzinfo=timezone.utc)
+    clock = [now]
+    monkeypatch.setattr(route,"utc_now",lambda:clock[0])
+    monkeypatch.setattr(route,"parent_room_registry",lambda:{
+        "coverage":"verified_mapped_room_subset","business_date":"2026-12-28","property_id":"253718",
+        "observed_at":clock[0].isoformat(),"catalog_verified_at":now.isoformat(),
+        "physical_room_count":2,"room_names":["Fictional room A","Fictional room B"]})
+    from app.services.parent_view_history import ENTITY
+    with session() as db:
+        db.add(models.User(id=26,name="Fictional Admin",role="admin",email="fiction-parent-26",
+                   is_active=True,password_hash=hash_password(PASSWORD)))
+        db.commit()
+    assert login(client,21).status_code == 200
+    initial = client.get("/api/parent-resort-overview")
+    assert initial.status_code == 200 and initial.json()["rooms"]["registry"]["mapped"]["value"] == 2
+    with session() as db:
+        assert db.query(models.ActivityLog).filter_by(entity_type=ENTITY).count() == 0
+    marker = {"X-Parent-Overview-Open":"true"}
+    assert client.get("/api/parent-resort-overview",headers=marker).status_code == 200
+    clock[0] += timedelta(minutes=1)
+    assert client.get("/api/parent-resort-overview",headers=marker).status_code == 200
+    clock[0] += timedelta(minutes=2)
+    assert client.get("/api/parent-resort-overview").status_code == 200
+    with session() as db:
+        assert db.query(models.ActivityLog).filter_by(entity_type=ENTITY).count() == 1
+    assert client.get("/api/parent-resort-overview",headers=marker).status_code == 200
+    assert client.get("/api/parent-resort-overview/owner/viewers").status_code == 403
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_ENABLED","false")
+    assert client.get("/api/parent-resort-overview",headers=marker).status_code == 403
+    with session() as db:
+        rows = db.query(models.ActivityLog).filter_by(entity_type=ENTITY).all()
+        assert len(rows) == 2 and all(row.actor_id==21 and row.entity_id==21 and row.metadata_json is None for row in rows)
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_ENABLED","true")
+    assert login(client,26).status_code == 200
+    assert client.get("/api/parent-resort-overview/owner/viewers").status_code == 403
+    assert client.get("/api/parent-resort-overview",headers=marker).status_code == 403
+    assert login(client,24).status_code == 200
+    result = client.get("/api/parent-resort-overview/owner/viewers")
+    assert result.status_code == 200 and result.headers["cache-control"] == "private, no-store"
+    viewer = next(row for row in result.json()["viewers"] if row["user_id"]==21)
+    assert viewer["last_login_at"] and viewer["last_overview_opened_at"] == clock[0].isoformat()
+    assert set(viewer)=={"user_id","name","last_login_at","last_overview_opened_at"}
+    with session() as db:
+        assert db.query(models.ActivityLog).filter_by(entity_type=ENTITY).count() == 2
+
+
+def test_registry_adapter_default_off_wrong_property_and_key_collision(monkeypatch):
+    from app.services import parent_room_registry as registry
+    calls=[]
+    monkeypatch.setattr(registry,"_fetch",lambda key:calls.append(key) or {"coverage":"verified_mapped_room_subset"})
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_ENABLED","false")
+    key="fictional-room-registry-key-472hj8mdLQ5"
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_KEY",key)
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_PROPERTY_ID","253718")
+    assert registry.parent_room_registry() is None
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_ENABLED","true")
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_PROPERTY_ID","999")
+    assert registry.parent_room_registry() is None
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_PROPERTY_ID","253718")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY",key)
+    assert registry.parent_room_registry() is None
+    assert not calls
+    monkeypatch.delenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY")
+    assert registry.parent_room_registry()["coverage"] == "verified_mapped_room_subset"
+    assert calls == [key]

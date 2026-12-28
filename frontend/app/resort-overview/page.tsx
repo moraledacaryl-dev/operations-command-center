@@ -18,7 +18,7 @@ export default function ResortOverviewPage() {
       setData(null);
       setStatus('loading');
     };
-    async function load() {
+    async function load(opened = false) {
       clear();
       if (document.hidden || disposed || signingOut.current) return;
       const controller = new AbortController();
@@ -26,6 +26,7 @@ export default function ResortOverviewPage() {
       try {
         const response = await fetch(API_BASE + '/parent-resort-overview', {
           cache: 'no-store', credentials: 'same-origin', signal: controller.signal,
+          headers: opened ? {'X-Parent-Overview-Open':'true'} : undefined,
         });
         if (controller.signal.aborted || disposed) return;
         if (response.status === 401) { clearStoredUser(); window.location.replace('/login'); return; }
@@ -37,20 +38,22 @@ export default function ResortOverviewPage() {
         if (!controller.signal.aborted && !disposed) setStatus('unavailable');
       }
     }
-    const restore = () => { if (!document.hidden) void load(); else clear(); };
-    void load();
-    const timer = window.setInterval(restore, 60_000);
-    document.addEventListener('visibilitychange', restore);
-    window.addEventListener('storage', restore);
-    window.addEventListener('pageshow', restore);
+    const refresh = () => { if (!document.hidden) void load(false); else clear(); };
+    const reopened = () => { if (!document.hidden) void load(true); else clear(); };
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) reopened(); };
+    void load(true);
+    const timer = window.setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', reopened);
+    window.addEventListener('storage', refresh);
+    window.addEventListener('pageshow', restored);
     window.addEventListener('pagehide', clear);
     return () => {
       disposed = true;
       request.current?.abort();
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', restore);
-      window.removeEventListener('storage', restore);
-      window.removeEventListener('pageshow', restore);
+      document.removeEventListener('visibilitychange', reopened);
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('pageshow', restored);
       window.removeEventListener('pagehide', clear);
     };
   }, []);

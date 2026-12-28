@@ -1,7 +1,7 @@
 """Default-off, isolated aggregate-only parent viewer endpoint."""
 import os
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -10,6 +10,8 @@ from ..database import get_db
 from ..services.parent_resort_overview import (PROPERTY, overview_projection, parent_viewer_is_isolated)
 from ..services.reception_booking_mirror_list import _read_booking_mirror
 from ..services.parent_pool_submissions import submitted_security_count
+from ..services.parent_room_registry import parent_room_registry
+from ..services.parent_view_history import record_open, owner_viewer_activity
 from .api import require_user
 
 router = APIRouter(prefix="/api")
@@ -27,12 +29,24 @@ def parent_room_mirror():
 
 
 @router.get("/parent-resort-overview")
-def parent_overview(user: models.User = Depends(require_user), db: Session = Depends(get_db)):
+def parent_overview(user: models.User = Depends(require_user), db: Session = Depends(get_db),
+                    x_parent_overview_open: str | None = Header(None)):
     if not parent_viewer_is_isolated(db, user):
         raise HTTPException(status_code=403, detail="Resort overview access is not enabled.")
     # No user identifiers, booking rows/refs, balances, raw payment details or
     # payroll records cross this boundary. Payment and sales adapters remain
     # absent until exact independent coverage is certified.
     mirror = parent_room_mirror()
+    registry = parent_room_registry()
     now = utc_now()
-    return overview_projection(now=now, mirror=mirror, pool_count=submitted_security_count(db, now))
+    result = overview_projection(now=now, mirror=mirror, room_registry=registry, pool_count=submitted_security_count(db, now))
+    if x_parent_overview_open == "true":
+        record_open(db, user, now)
+    return result
+
+
+@router.get("/parent-resort-overview/owner/viewers")
+def parent_viewer_activity(user: models.User = Depends(require_user), db: Session = Depends(get_db)):
+    if user.role != "owner" or not user.is_active:
+        raise HTTPException(status_code=403, detail="Owner access required.")
+    return {"viewers": owner_viewer_activity(db)}
