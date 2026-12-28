@@ -105,6 +105,15 @@ function StaffCounter({ data, pending, blocked, onSend }:{
   </section>;
 }
 
+function MobileComparisonRow({ label, security, reception, difference, paid, total = false }:{
+  label: string; security: number; reception: number; difference: number; paid: number | string; total?: boolean;
+}) {
+  return <section aria-label={label} className={styles.mobileCategory + (total ? ' ' + styles.mobileTotal : '')}>
+    <h3>{label}</h3><dl><div><dt>Security</dt><dd>{security}</dd></div><div><dt>Reception</dt><dd>{reception}</dd></div>
+      <div><dt>Difference</dt><dd>{difference}</dd></div><div><dt>Paid guests</dt><dd>{paid}</dd></div></dl>
+  </section>;
+}
+
 function OwnerReviewCard({ data, blocked, onCorrect }:{
   data: Review; blocked: boolean;
   onCorrect: (data: Review, side: Side, category: Category, delta: number, reason: string) => void;
@@ -125,18 +134,28 @@ function OwnerReviewCard({ data, blocked, onCorrect }:{
     {!data.payment_evidence && <p role="status" className={styles.notice}>Payments unavailable: {data.payment_unavailable_reason || 'Verify the pool receipt source first.'} No amount or paid quantity is assumed.</p>}
     {data.payment_evidence && <div className={styles.row}><span>Confirmed net cash {pesos(data.payment_evidence.net_cash_centavos)}</span>
       <span>Confirmed net online {pesos(data.payment_evidence.net_online_centavos)}</span></div>}
-    <div className={styles.tableWrap}><table><thead><tr><th scope="col">Category</th><th scope="col">Security</th><th scope="col">Reception</th><th scope="col">Difference</th><th scope="col">Paid guests</th></tr></thead>
+    <div className={styles.tableWrap + ' ' + styles.desktopComparison}><table><thead><tr><th scope="col">Category</th><th scope="col">Security</th><th scope="col">Reception</th><th scope="col">Difference</th><th scope="col">Paid guests</th></tr></thead>
       <tbody>{CATEGORIES.map(key => <tr key={key}><th scope="row">{LABELS[key]}</th>
         <td title={`Original: ${data.security_original[key]}`}>{data.security_corrected[key]}</td>
         <td title={`Original: ${data.reception_original[key]}`}>{data.reception_corrected[key]}</td>
         <td>{data.count_difference[key]}</td><td>{data.payment_evidence?.quantities[key] ?? '—'}</td></tr>)}</tbody>
       <tfoot><tr><th scope="row">Total chargeable</th><td>{chargeableTotal(data.security_corrected)}</td><td>{chargeableTotal(data.reception_corrected)}</td><td>{chargeableTotal(data.count_difference)}</td><td>{confirmedPaidTotal(data.payment_evidence?.quantities) ?? '—'}</td></tr></tfoot>
     </table></div>
+    <div className={styles.mobileComparison} data-pool-mobile-comparison aria-label="Pool admission comparison by category">
+      {CATEGORIES.map(key => <MobileComparisonRow key={key} label={LABELS[key]} security={data.security_corrected[key]} reception={data.reception_corrected[key]}
+        difference={data.count_difference[key]} paid={data.payment_evidence?.quantities[key] ?? '—'}/>)}
+      <MobileComparisonRow label="Total chargeable" security={chargeableTotal(data.security_corrected)} reception={chargeableTotal(data.reception_corrected)}
+        difference={chargeableTotal(data.count_difference)} paid={confirmedPaidTotal(data.payment_evidence?.quantities) ?? '—'} total/>
+    </div>
     {data.security_minus_paid && data.reception_minus_paid && <details><summary>Paid admission differences</summary>
       <ul>{CATEGORIES.filter(key => key in (data.security_minus_paid || {})).map(key => <li key={key}>{LABELS[key]}: Security {data.security_minus_paid?.[key]}, Reception {data.reception_minus_paid?.[key]}</li>)}</ul></details>}
     <details><summary>Original count and named history ({data.history.length})</summary>
-      <div className={styles.tableWrap}><table><thead><tr><th scope="col">Category</th><th scope="col">Original Security</th><th scope="col">Original Reception</th></tr></thead>
+      <div className={styles.tableWrap + ' ' + styles.desktopComparison}><table><thead><tr><th scope="col">Category</th><th scope="col">Original Security</th><th scope="col">Original Reception</th></tr></thead>
         <tbody>{CATEGORIES.map(key => <tr key={key}><th scope="row">{LABELS[key]}</th><td>{data.security_original[key]}</td><td>{data.reception_original[key]}</td></tr>)}</tbody></table></div>
+      <div className={styles.mobileComparison} aria-label="Original admission counts">
+        {CATEGORIES.map(key => <section key={key} className={styles.mobileCategory} aria-label={'Original ' + LABELS[key]}><h3>{LABELS[key]}</h3>
+          <dl><div><dt>Original Security</dt><dd>{data.security_original[key]}</dd></div><div><dt>Original Reception</dt><dd>{data.reception_original[key]}</dd></div></dl></section>)}
+      </div>
       <ul className={styles.history}>{data.history.map((entry, index) => <li key={index}>
         {new Date(entry.recorded_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })} · {entry.name} · {entry.side} · {entry.action.replaceAll('_',' ')}
         {entry.category ? ` · ${LABELS[entry.category]} ${entry.delta > 0 ? '+' : ''}${entry.delta}` : ''}{entry.reason ? ` · ${entry.reason}` : ''}

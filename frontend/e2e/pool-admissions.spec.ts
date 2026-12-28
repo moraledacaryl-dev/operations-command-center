@@ -83,11 +83,15 @@ test('owner comparison reports payment evidence unavailable, not zero, and fits 
   await page.setViewportSize({width:390,height:844});
   await page.goto('/pool-admissions');
   await expect(page.getByText('Payments unavailable:',{exact:false})).toBeVisible();
-  const adult=page.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Adults',exact:true})}).first();
+  const adult=page.getByRole('region',{name:'Adults',exact:true});
   await expect(adult).toContainText('4');
   await expect(adult).toContainText('2');
   await expect(adult).toContainText('—');
-  await expect(page.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Total chargeable',exact:true})})).toContainText('—');
+  await expect(page.getByRole('region',{name:'Total chargeable',exact:true})).toContainText('—');
+  await expect(page.getByRole('columnheader',{name:'Paid guests'})).toHaveCount(0);
+  const mobile=page.locator('[data-pool-mobile-comparison]');
+  await expect(mobile).toBeVisible();
+  expect(await mobile.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await expect(page.getByText('Confirmed net cash',{exact:false})).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
@@ -117,4 +121,22 @@ test('owner sees adult and kid paid counts and total chargeable separately from 
   await expect(row('Re-entry').getByRole('cell').last()).toHaveText('—');
   const total=row('Total chargeable');await expect(total.getByRole('cell')).toHaveText(['6','4','2','4']);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1536);
+});
+
+test('phone owner comparison exposes separate paid values and total without horizontal scrolling',async({page})=>{
+  await fixture(page,true,'staff','security',true);
+  await page.setViewportSize({width:390,height:844});await page.goto('/pool-admissions');
+  const adult=page.getByRole('region',{name:'Adults',exact:true}),kid=page.getByRole('region',{name:'Kids',exact:true});
+  await expect(adult.getByText('Paid guests',{exact:true})).toBeVisible();
+  await expect(adult.locator('dd').last()).toHaveText('2');
+  await expect(kid.getByText('Paid guests',{exact:true})).toBeVisible();
+  await expect(kid.locator('dd').last()).toHaveText('2');
+  const total=page.getByRole('region',{name:'Total chargeable',exact:true});await expect(total.locator('dd')).toHaveText(['6','4','2','4']);
+  await expect(page.getByRole('region',{name:'Hotel guest (included)',exact:true}).locator('dd').last()).toHaveText('—');
+  const mobile=page.locator('[data-pool-mobile-comparison]');
+  expect(await mobile.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await page.getByText('Original count and named history (0)').click();
+  await expect(page.getByRole('region',{name:'Original Adults',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });

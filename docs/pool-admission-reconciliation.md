@@ -177,3 +177,5 @@ Successful deployment of the draft is not authorised. The user requested the
 feature, not an activation bypass.
 
 Adults and Kids use separate counters and confirmed paid receipt quantities. Totals separate chargeable admissions from all observations, including hotel guests, complimentary entry, non-chargeable visitors and re-entry. Owner comparison shows paid guests, not number of receipts; unavailable payment evidence stays blank. No price or rate is inferred.
+
+On phone screens, the owner comparison and original counts use labeled category cards rather than horizontally scrolling tables. Desktop and tablet retain the comparison table, and the values mean the same thing at every viewport.
