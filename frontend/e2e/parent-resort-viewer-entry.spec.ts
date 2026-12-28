@@ -21,7 +21,7 @@ test('viewer direct page entry, no staff navigation, revocation clears old data'
   await page.goto('/resort-overview');
   await expect(page.getByRole('heading', {name:'Resort overview'})).toBeVisible();
   await expect(page.getByRole('heading', {name:'Pool', exact:true})).toBeVisible();
-  await expect(page.getByText('Verified mapped rooms',{exact:true})).toBeVisible();
+  await expect(page.getByText('Verified mapped rooms:',{exact:false})).toBeVisible();
   await expect(page.getByRole('list',{name:'Verified room names'})).toContainText('Fictional room A');
   await expect(page.getByText('Verified mapped subset only', {exact:false})).toBeVisible();
   expect(markers[0]).toBe('true');
@@ -39,7 +39,7 @@ test('viewer direct page entry, no staff navigation, revocation clears old data'
 
 
 for (const viewport of [{width:390,height:844},{width:1536,height:864}]) {
-  test('room-only when unconfigured; enabled unavailable source remains visible at '+viewport.width, async ({page}) => {
+  test('all requested cards remain visible without enabling unconfigured sources at '+viewport.width, async ({page}) => {
     await page.setViewportSize(viewport);
     await page.addInitScript(() => localStorage.setItem('cc_user',JSON.stringify({id:21,role:'resort_viewer'})));
     let enabled = false;
@@ -51,18 +51,21 @@ for (const viewport of [{width:390,height:844},{width:1536,height:864}]) {
     await expect(page.getByRole('heading',{name:'Rooms',exact:true})).toBeVisible();
     await expect(page.getByRole('list',{name:'Verified room names'})).toContainText('Fictional room A');
     await expect(page.locator('.pro-number').filter({has:page.getByText('Reported in-house booking groups',{exact:true})})).toContainText('5');
-    await expect(page.locator('.pro-number').filter({has:page.getByText('Reported booked rooms',{exact:true})})).toContainText('2');
+    await expect(page.locator('.pro-number').filter({has:page.getByText('Booked rooms',{exact:true})})).toContainText('2');
     await expect(page.getByRole('list',{name:'Reported booked room names'})).toContainText('Fictional room B');
     await expect(page.locator('.pro-number').filter({has:page.getByText('Available rooms',{exact:true})})).toContainText('Not available');
-    for(const name of ['Pool','Chiller','Ice cream']) await expect(page.getByRole('heading',{name,exact:true})).toHaveCount(0);
-    await page.screenshot({path:'test-results/ui-audit/parent-room-only-fictional-'+viewport.width+'.png',fullPage:true});
+    for(const name of ['Pool','Chiller','Ice cream']) await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
+    await expect(page.getByText('Source not connected yet.',{exact:true})).toHaveCount(3);
+    await expect(page.getByText('Total rooms',{exact:true})).toBeVisible();
+    await page.screenshot({path:'test-results/ui-audit/parent-all-sections-fictional-'+viewport.width+'.png',fullPage:true});
     enabled=true;
     await page.reload();
     const pool=page.getByRole('region',{name:'Pool admissions and payments'});
     await expect(pool).toBeVisible();
     await expect(pool.getByText('Not available',{exact:true}).first()).toBeVisible();
-    await expect(page.getByRole('heading',{name:'Chiller',exact:true})).toHaveCount(0);
-    await expect(page.getByRole('heading',{name:'Ice cream',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('heading',{name:'Chiller',exact:true})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'Ice cream',exact:true})).toBeVisible();
+    await expect(page.getByText('Source not connected yet.',{exact:true})).toHaveCount(2);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   });
 }
