@@ -423,6 +423,8 @@ def main() -> None:
                     assert not (state / "data" / ".first_launch_pending").exists()
                 
                 tables_added_after_0016 = (
+                    "pool_admission_events",
+                    "pool_admission_windows",
                     "reception_cash_observations",
                     "reception_cash_custody",
                     "reception_work_sessions",

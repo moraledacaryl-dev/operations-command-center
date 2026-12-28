@@ -31,7 +31,7 @@ def old_training(tmp_path, monkeypatch):
         db.commit()
     with sqlite3.connect(db_path) as con:
         # create_all uses current ORM; recreate the genuinely old installed schema.
-        for table in ('reception_cash_observations','reception_cash_custody','reception_work_sessions','owner_notice_recipients','owner_notices','room_usage_revisions','room_usage_drafts','staff_supply_purchases','delivery_receiver_grant_audit','delivery_receiver_grants'):
+        for table in ('pool_admission_events','pool_admission_windows','reception_cash_observations','reception_cash_custody','reception_work_sessions','owner_notice_recipients','owner_notices','room_usage_revisions','room_usage_drafts','staff_supply_purchases','delivery_receiver_grant_audit','delivery_receiver_grants'):
             con.execute(f'DROP TABLE IF EXISTS {table}')
         con.execute('CREATE TABLE alembic_version (version_num VARCHAR(32))')
         con.execute("INSERT INTO alembic_version VALUES ('0014_room_stays')")
@@ -112,6 +112,8 @@ def test_existing_0016_schema_validates_and_upgrades_before_loading_new_user_fie
         assert con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='reception_work_sessions'").fetchone()
         assert con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='reception_cash_custody'").fetchone()
         assert con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='reception_cash_observations'").fetchone()
+        assert con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='pool_admission_windows'").fetchone()
+        assert con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='pool_admission_events'").fetchone()
         assert con.execute('SELECT email, password_hash FROM users ORDER BY email').fetchall() == original_users
         assert con.execute('SELECT note FROM saved_practice').fetchone()[0] == 'keep this'
     assert roster.read_bytes() == original_roster
