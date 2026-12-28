@@ -205,7 +205,20 @@ def _registry_projection(source, now):
                    or not name.isprintable() or name.strip() != name for name in names)
             or len({name.casefold() for name in names}) != count):
         return None
+    booked = source.get("booked_rooms")
+    booked_metric, booked_names = _empty(), None
+    if isinstance(booked, dict) and booked.get("coverage") == "reported_booked_physical_subset":
+        booked_count, labels = booked.get("count"), booked.get("names")
+        mirrored = _stamp(booked.get("oldest_mirrored_at"), now)
+        if (type(booked_count) is int and 1 <= booked_count <= count and mirrored and mirrored <= stamp
+                and now - mirrored < timedelta(hours=24)
+                and (labels is None or (names is not None and isinstance(labels, list)
+                    and len(labels) == booked_count and all(isinstance(label, str) and label in names for label in labels)
+                    and len(set(labels)) == booked_count))):
+            booked_metric = {"state": "reported", "value": booked_count, "observed_at": mirrored.isoformat()}
+            booked_names = labels
     return {"mapped": {"state": "verified", "value": count, "observed_at": stamp.isoformat()},
+            "booked": booked_metric, "booked_names": booked_names,
             "complete": source["coverage"] == "complete_verified_room_registry",
             "names": names, "catalog_verified_at": proof.isoformat()}
 
@@ -255,6 +268,7 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
         "rooms": {
             "total": total,
             "registry": registry,
+            "available": _empty(),  # no complete booking and blocked-room manifest yet
             "occupied": _measure(actual_rooms, "occupied_room_count", "verified_actual_room_state", now),
             "arrivals": _measure(actual_rooms, "confirmed_arrivals", "verified_actual_room_state", now),
             "departures": _measure(actual_rooms, "confirmed_departures", "verified_actual_room_state", now),
