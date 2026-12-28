@@ -17,6 +17,7 @@ from ..capabilities import has_capability
 from ..database import get_db
 from ..pagination import cursor_page
 from ..session_security import revoke_user_sessions
+from ..services.parent_resort_overview import ROLE as PARENT_ROLE, parent_viewer_is_isolated
 from ..user_dto import AdminUserResponse, CurrentUserResponse, admin_user, current_user, operational_user
 from ..utils import log_activity, model_to_dict, serialize_many
 from .api import (
@@ -65,6 +66,8 @@ def login(payload: LoginPayload, db: Session = Depends(get_db)):
         raise HTTPException(status_code=403, detail="Password is not set for this account yet.")
     if not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid login")
+    if str(user.role or "").strip().lower() == PARENT_ROLE and not parent_viewer_is_isolated(db, user):
+        raise HTTPException(status_code=403, detail="Resort overview access is not enabled.")
     user.last_login_at = utc_now()
     db.commit()
     data = current_user(db, user).model_dump(mode="json")

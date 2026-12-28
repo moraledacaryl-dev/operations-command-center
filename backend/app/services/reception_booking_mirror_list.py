@@ -58,6 +58,11 @@ def booking_mirror_list(db, user_id: int):
                                                  User.is_active.is_(True)).scalar() == user_id
     if not (staff_allowed or owner_allowed):
         return None
+    return _read_booking_mirror()
+
+
+def _read_booking_mirror():
+    """Server-internal, caller must establish its own named viewer grant."""
     property_id = os.getenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_PROPERTY_ID", "").strip()
     if not re.fullmatch(r"[1-9][0-9]{0,19}", property_id):
         return None

@@ -1,0 +1,28 @@
+import { test, expect } from '@playwright/test';
+import type { Metric, ParentOverview } from '../components/ParentResortOverview';
+
+const missing: Metric = {state: 'unavailable', value: null, observed_at: null};
+const number: Metric = {state: 'verified', value: 5, observed_at: '2026-12-28T09:45:00+00:00'};
+const sample: ParentOverview = {
+  business_date: '2026-12-28',
+  rooms: {total: missing, occupied: missing, arrivals: missing, departures: missing, reported_arrivals: number, reported_departures: missing},
+  pool: {admissions: number, pending: missing, payments: {cash:{submitted:missing,verified:missing}, gcash:{submitted:missing,verified:missing}, bank:{submitted:missing,verified:missing}, other:{submitted:missing,verified:missing}}},
+  chiller: {sales: missing, pending: missing}, ice_cream: {sales:missing,pending:missing},
+};
+
+test('viewer direct page entry, no staff navigation, revocation clears old data', async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem('cc_user', JSON.stringify({id: 21, role: 'resort_viewer'})));
+  let allowed = true;
+  await page.route('**/api/parent-resort-overview', async route => {
+    await route.fulfill({status: allowed ? 200 : 403, contentType:'application/json', body: JSON.stringify(allowed ? sample : {detail:'Denied'})});
+  });
+  await page.goto('/resort-overview');
+  await expect(page.getByRole('heading', {name:'Resort overview'})).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Pool', exact:true})).toBeVisible();
+  await expect(page.getByRole('button', {name:'Sign out'})).toBeVisible();
+  await expect(page.getByRole('link', {name:'Dashboard'})).toHaveCount(0);
+  allowed = false;
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', {key:'cc_user'})));
+  await expect(page.getByText('This account cannot view the resort overview.')).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Pool', exact:true})).toHaveCount(0);
+});
