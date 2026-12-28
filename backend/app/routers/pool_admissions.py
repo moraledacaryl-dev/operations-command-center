@@ -207,12 +207,17 @@ def _staff_view(db, user, actor, window, row, now):
 
 
 def _owner_view(db, actor, window, row, now):
-    # Authoritative receipt adapter is not yet approved. Deliberately hold
-    # payment evidence; no note/amount inference or browser-supplied receipt.
+    # Authorize independent owner review before contacting the narrow private
+    # source. Both staff count views never call or receive the payment adapter.
     security = _ledger(db, window, domain.Side.SECURITY, row)
     reception = _ledger(db, window, domain.Side.RECEPTION, row)
     try:
         result = domain.owner_review(security, reception, actor, None, now)
+        if security.submitted and reception.submitted and result['independent']:
+            from ..services.pool_receipts_bridge import fetch_snapshot
+            source = fetch_snapshot(actor, window, now)
+            if source is not None:
+                result = domain.owner_review(security, reception, actor, source, utc_now())
     except domain.RuleError as exc:
         _fail(403, str(exc))
     history = db.query(PoolAdmissionEvent).filter_by(window_key=window.key).order_by(
