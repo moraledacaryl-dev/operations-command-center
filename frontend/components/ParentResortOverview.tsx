@@ -45,10 +45,10 @@ function showOptional(payment: Payment) { return payment.submitted.state !== 'un
 
 /** Presentation-only. Render only behind the dedicated viewer login and aggregate route. */
 export function ParentResortOverview({ data, preview = false }: { data: ParentOverview; preview?: boolean }) {
-  const showPool = data.sections?.pool !== false;
-  const showChiller = data.sections?.chiller !== false;
-  const showIceCream = data.sections?.ice_cream !== false;
-  const roomOnly = !showPool && !showChiller && !showIceCream;
+  // Section configuration controls data availability, not whether parents
+  // can see a requested daily metric. Disabled sources remain honest dashes.
+  const showPool = true, showChiller = true, showIceCream = true;
+  const roomOnly = false;
   return <main className="pro-root">
     <style>{`
       .pro-root{--pro-ink:#153b31;--pro-muted:#4c685c;--pro-edge:#d9e6df;font-family:Inter,system-ui,sans-serif;color:var(--pro-ink);background:#f3f7f4;min-height:100vh;padding:clamp(16px,2vw,26px);box-sizing:border-box}
@@ -66,10 +66,12 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
       {preview && <div className="pro-preview">Preview · Fictional figures only</div>}
       <div className="pro-grid" data-room-only={roomOnly}>
         <section className="pro-card" aria-label="Rooms and guests">
-          <h2>Rooms</h2><div style={{marginBottom:10}}><NumberCard label="Reported booked rooms" metric={data.rooms.registry?.booked ?? unavailable}><span className="pro-note">Known scheduled physical rooms; not confirmed arrivals or the full booking total.</span>{data.rooms.registry?.booked_names && <ul aria-label="Reported booked room names" className="pro-room-names">{data.rooms.registry.booked_names.map(name => <li key={name}>{name}</li>)}</ul>}</NumberCard></div><div style={{marginBottom:10}}><NumberCard label="Reported in-house booking groups" metric={data.rooms.reported_in_house ?? unavailable}><span className="pro-note">Linked bookings: confirmed arrivals/overnights and checked-in records. Not actual room occupancy.</span></NumberCard></div><div className="pro-room-grid">
-            <NumberCard label={data.rooms.registry && !data.rooms.registry.complete ? "Verified mapped rooms" : "Total rooms"} metric={data.rooms.registry && !data.rooms.registry.complete ? data.rooms.registry.mapped : data.rooms.total} />
+          <h2>Rooms</h2><div className="pro-room-grid">
+            <NumberCard label="Total rooms" metric={data.rooms.total}>{data.rooms.registry && !data.rooms.registry.complete && <span className="pro-note">Verified mapped rooms: {display(data.rooms.registry.mapped)} <Status metric={data.rooms.registry.mapped} /></span>}</NumberCard>
+            <NumberCard label="Booked rooms" metric={data.rooms.registry?.booked ?? unavailable}><span className="pro-note">Reported booked rooms only; known scheduled physical rooms, not a full total.</span>{data.rooms.registry?.booked_names && <ul aria-label="Reported booked room names" className="pro-room-names">{data.rooms.registry.booked_names.map(name => <li key={name}>{name}</li>)}</ul>}</NumberCard>
             <NumberCard label="Available rooms" metric={data.rooms.available ?? unavailable} />
-            <NumberCard label="Occupied rooms" metric={data.rooms.occupied} />
+            <NumberCard label="Occupied rooms" metric={data.rooms.occupied}><span className="pro-note">Actual confirmed check-ins.</span></NumberCard>
+            <NumberCard label="Reported in-house booking groups" metric={data.rooms.reported_in_house ?? unavailable}><span className="pro-note">Linked bookings, not physical room occupancy.</span></NumberCard>
             <NumberCard label="Confirmed arrivals" metric={data.rooms.arrivals}><span className="pro-note">Reported: {display(data.rooms.reported_arrivals)} <Status metric={data.rooms.reported_arrivals} /></span></NumberCard>
             <NumberCard label="Confirmed departures" metric={data.rooms.departures}><span className="pro-note">Reported: {display(data.rooms.reported_departures)} <Status metric={data.rooms.reported_departures} /></span></NumberCard>
           </div>{data.rooms.registry && <div className="pro-room-registry">
@@ -80,7 +82,7 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
           <p className="pro-note">Reported booking groups are not confirmed check-ins or departures.</p>
         </section>
         {showPool && <section className="pro-card" aria-label="Pool admissions and payments">
-          <h2>Pool</h2><div className="pro-note" style={{marginTop:0,marginBottom:8}}>Security count · Adults and kids are chargeable categories, not payment proof</div>
+          <h2>Pool</h2>{data.sections?.pool === false && <p className="pro-note">Source not connected yet.</p>}<div className="pro-note" style={{marginTop:0,marginBottom:8}}>Security count · Adults and kids are chargeable categories, not payment proof</div>
           <div className="pro-security-grid">
             <NumberCard label="Adults" metric={data.pool.security_categories?.adults ?? unavailable} />
             <NumberCard label="Kids" metric={data.pool.security_categories?.kids ?? unavailable} />
@@ -105,8 +107,8 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
           <div className="pro-pending">Receipts pending review: <strong>{display(data.pool.pending)}</strong><Status metric={data.pool.pending} recorded /></div>
           <p className="pro-note">Verified is part of submitted. Do not add the columns. Discounts may change the amount per admission.</p>
         </section>}
-        {showChiller && <section className="pro-card" aria-label="Chiller sales"><h2>Chiller</h2><NumberCard label="Confirmed sales" metric={data.chiller.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.chiller.pending)}</strong><Status metric={data.chiller.pending} recorded /></div></section>}
-        {showIceCream && <section className="pro-card" aria-label="Ice cream sales"><h2>Ice cream</h2><NumberCard label="Confirmed sales" metric={data.ice_cream.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.ice_cream.pending)}</strong><Status metric={data.ice_cream.pending} recorded /></div></section>}
+        {showChiller && <section className="pro-card" aria-label="Chiller sales"><h2>Chiller</h2>{data.sections?.chiller === false && <p className="pro-note">Source not connected yet.</p>}<NumberCard label="Confirmed sales" metric={data.chiller.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.chiller.pending)}</strong><Status metric={data.chiller.pending} recorded /></div></section>}
+        {showIceCream && <section className="pro-card" aria-label="Ice cream sales"><h2>Ice cream</h2>{data.sections?.ice_cream === false && <p className="pro-note">Source not connected yet.</p>}<NumberCard label="Confirmed sales" metric={data.ice_cream.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.ice_cream.pending)}</strong><Status metric={data.ice_cream.pending} recorded /></div></section>}
       </div>
       <p className="pro-note">Read-only · Philippine time · A dash means the figure is not verified or unavailable.</p>
     </div>
