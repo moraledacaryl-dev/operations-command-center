@@ -10,6 +10,7 @@ import { WorkspaceStats } from '@/components/WorkspaceStats';
 
 import { Pill } from '@/components/Pill';
 import { Drawer } from '@/components/Drawer';
+import { getStoredUser } from '@/lib/session';
 
 const sections = [
   ['overdue', 'Overdue'],
@@ -75,6 +76,13 @@ export default function MyWorkPage() {
       })}
     </div> : null}
 
-    <Drawer item={selected} onClose={() => setSelected(null)} />
+    <Drawer item={selected} onClose={() => setSelected(null)}>
+      {selected && Number.isSafeInteger(Number(selected.id)) && Number(selected.id) > 0
+        && Number(payload?.user?.id) === Number(getStoredUser()?.id)
+        ? <section className="panel">
+          <h2>Work on this task</h2>
+          <Link className="btn" href={`/tasks?task=${Number(selected.id)}`}>Open task workflow <Icon name="arrow" /></Link>
+        </section> : null}
+    </Drawer>
   </div>;
 }
