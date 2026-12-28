@@ -9,6 +9,7 @@ from ..clock import utc_now
 from ..database import get_db
 from ..services.parent_resort_overview import (PROPERTY, overview_projection, parent_viewer_is_isolated)
 from ..services.reception_booking_mirror_list import _read_booking_mirror
+from ..services.parent_pool_payments import parent_pool_payments
 from ..services.parent_pool_submissions import submitted_security_count
 from ..services.parent_room_registry import parent_room_registry
 from ..services.parent_view_history import record_open, owner_viewer_activity
@@ -43,12 +44,14 @@ def parent_overview(user: models.User = Depends(require_user), db: Session = Dep
     if not parent_viewer_is_isolated(db, user):
         raise HTTPException(status_code=403, detail="Resort overview access is not enabled.")
     # No user identifiers, booking rows/refs, balances, raw payment details or
-    # payroll records cross this boundary. Payment and sales adapters remain
-    # absent until exact independent coverage is certified.
+    # payroll records cross this boundary. Pool payments require Accounting
+    # register proof. Chiller and Ice Cream have no complete source.
     mirror = parent_room_mirror()
     registry = parent_room_registry()
+    payment = parent_pool_payments()
     now = utc_now()
-    result = overview_projection(now=now, mirror=mirror, room_registry=registry, pool_count=submitted_security_count(db, now))
+    result = overview_projection(now=now, mirror=mirror, room_registry=registry,
+                                 pool_count=submitted_security_count(db, now), pool_payment=payment)
     result["sections"] = configured_parent_sections()
     if x_parent_overview_open == "true":
         record_open(db, user, now)

@@ -1,0 +1,81 @@
+"""Read the separately authorized Accounting aggregate for the private parent view."""
+import json
+import os
+import re
+import time
+
+import httpx
+
+from ..security import _is_placeholder
+from .parent_resort_overview import PROPERTY
+
+URL = "http://127.0.0.1:8000/api/integrations/reception/parent-pool-payments"
+COVERAGE = "complete_pool_receipt_evidence"
+
+
+def _unique_fields(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError("Duplicate aggregate field")
+    return data
+
+
+def _fetch(key):
+    deadline = time.monotonic() + 2
+    with httpx.Client(timeout=2, follow_redirects=False, trust_env=False) as client:
+        with client.stream("GET", URL, headers={"X-Parent-Pool-Payments-Key": key}) as response:
+            response.raise_for_status()
+            if response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+                raise ValueError("Wrong aggregate content type")
+            body = bytearray()
+            for chunk in response.iter_bytes(chunk_size=4096):
+                body.extend(chunk)
+                if len(body) > 4096 or time.monotonic() > deadline:
+                    raise ValueError("Aggregate response exceeded limits")
+            return json.loads(body, object_pairs_hook=_unique_fields)
+
+
+def _projection(data):
+    fields = {"property_id", "business_date", "observed_at", "coverage", "currency"}
+    if (not isinstance(data, dict) or data.keys() != fields | {"cash", "gcash"}
+            or data["property_id"] != PROPERTY or data["coverage"] != COVERAGE or data["currency"] != "PHP"):
+        return None
+
+    result = {field: data[field] for field in fields}
+    # A complete, independently reviewed register has no unresolved receipts.
+    # Its recorded and verified columns cover the same evidence, never sums
+    # to be added together. Unreviewed data does not enter this adapter.
+    result["pending_receipt_count"] = 0
+    for method in ("cash", "gcash"):
+        totals = data[method]
+        limits = {"centavos": 10_000_000_000, "adults": 100_000, "children": 100_000}
+        if (not isinstance(totals, dict) or totals.keys() != limits.keys()
+                or any(type(totals[field]) is not int or not 0 <= totals[field] <= maximum
+                       for field, maximum in limits.items())):
+            return None
+        for target, source in (("centavos", "centavos"), ("adults", "adults"), ("kids", "children")):
+            result[f"{method}_submitted_{target}"] = totals[source]
+            result[f"{method}_verified_{target}"] = totals[source]
+    return result
+
+
+def parent_pool_payments():
+    if (os.getenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_SOURCE_ENABLED") != "true"
+            or os.getenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_PROPERTY_ID") != PROPERTY):
+        return None
+    key = os.getenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY", "").strip()
+    other_keys = {os.getenv(name, "").strip() for name in (
+        "SESSION_SECRET", "INTEGRATION_API_KEY", "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY",
+        "RECEPTION_ACCOUNTING_CASH_KEY", "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY",
+        "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY", "POOL_ADMISSION_RECEIPT_SOURCE_KEY",
+        "RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY", "ACCOUNTING_POOL_RECEIPTS_KEY",
+        "PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_KEY",
+    )}
+    if (not 32 <= len(key) <= 256 or len(set(key)) < 12 or not re.fullmatch(r"[!-~]+", key)
+            or _is_placeholder(key) or key in other_keys):
+        return None
+
+    try:
+        return _projection(_fetch(key))
+    except (httpx.HTTPError, ValueError, TypeError, UnicodeError, RecursionError, OverflowError):
+        return None
