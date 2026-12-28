@@ -49,13 +49,13 @@ test('My Work opens the canonical assigned task and acts only through its permit
   expect(writes).toEqual(['/api/workflow/tasks/41/start']);
 
   await page.goto('/tasks?task=999');
-  await expect(page.getByRole('alert')).toContainText('No access to this department');
+  await expect(page.getByRole('alert').filter({ hasText: 'No access to this department' })).toBeVisible();
   expect(deniedReads).toBe(1);
   await expect(page.getByRole('button', { name: 'Start work' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Submit for review' })).toHaveCount(0);
   expect(writes).toEqual(['/api/workflow/tasks/41/start']);
 
   await page.goto('/tasks?task=1e2');
-  await expect(page.getByRole('alert')).toContainText('This task link is invalid');
+  await expect(page.getByRole('alert').filter({ hasText: 'This task link is invalid' })).toBeVisible();
   expect(detailReads).toBe(1);
 });
