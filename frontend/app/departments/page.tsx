@@ -8,6 +8,7 @@ import { Pill } from '@/components/Pill';
 import { Top } from '@/components/Top';
 import { Icon, IconName } from '@/components/Icon';
 import { WorkspaceStats } from '@/components/WorkspaceStats';
+import { OwnerNoticeShortcut } from '@/components/OwnerNoticeShortcut';
 import { useLatestRequest } from '@/lib/operation-hooks';
 import { api, Entity } from '@/lib/api';
 import { hasCapability } from '@/lib/capabilities';
@@ -191,6 +192,7 @@ export default function DepartmentsPage() {
       <div className={styles.quickActions}>{activeDept?.name === "Bar" ? <Link className="btn" href="/bar"><Icon name="plus" />Report Bar problem</Link> : <Link className="btn" href={hasCapability(user, 'manage_department') ? '/tasks?create=1' : '/tasks'}><Icon name="tasks" />{hasCapability(user, 'manage_department') ? 'New task' : 'View tasks'}</Link>}<Link className="btn secondary" href={activeDept?.name === "Bar" ? "/bar#bar-handovers" : hasCapability(user, 'manage_department') ? '/shift?create=1' : '/shift'}><Icon name="shift" />Handover</Link></div>
     </section>
     {error ? <div className="today-error" role="alert">{error}</div> : null}
+    <OwnerNoticeShortcut user={user} />
     <WorkspaceStats items={[
       { label: 'Tasks', value: loading || error ? null : counts.Tasks || 0, detail: loading ? 'Loading…' : `${urgentTaskCount} high-priority open task${urgentTaskCount === 1 ? '' : 's'}`, icon: 'tasks', attention: true },
       { label: 'Requests', value: loading || error ? null : counts.Requests || 0, icon: 'request' },
