@@ -4,8 +4,9 @@ const owner = {...security,id:92,name:'Fictional owner',role:'owner'};
 const key = '2026-12-28:day';
 const counts = () => ({chargeable_adult:0,chargeable_child:0,other_chargeable:0,included_guest:0,complimentary:0,reentry:0,non_chargeable_visitor:0,unknown:0});
 
-async function fixture(page:Page, isOwner=false) {
-  const user = isOwner ? owner : security;
+async function fixture(page:Page, isOwner=false, role:'staff'|'lead'|'supervisor'='staff', side:'security'|'reception'='security', paid=false) {
+  const user = isOwner ? owner : {...security,role, name:side==='security'?'Fictional guard':'Fictional receptionist',
+    departments:[{id:4,name:side==='security'?'Security':'Front Desk',is_primary:true}]};
   await page.addInitScript(person => {
     if (!localStorage.getItem('cc_user')) localStorage.setItem('cc_user',JSON.stringify(person));
   }, user);
@@ -19,8 +20,8 @@ async function fixture(page:Page, isOwner=false) {
     if(url.pathname === '/api/pool-admissions') {
       expect(url.searchParams.get('expected_account_id')).toBe(String(user.id));
       if(isOwner) return route.fulfill({json:{name:user.name,account_id:user.id,role:'owner',business_date:'2026-12-28'}});
-      return route.fulfill({json:{name:user.name,account_id:user.id,role:'security',windows:[{
-        window:key,business_date:'2026-12-28',side:'security',revision,submitted:false,counts:tally,
+      return route.fulfill({json:{name:user.name,account_id:user.id,role:side,windows:[{
+        window:key,business_date:'2026-12-28',side,revision,submitted:false,counts:tally,
         can_count:true,can_submit:false,starts_at:'2026-12-28T00:00:00Z',ends_at:'2026-12-28T12:00:00Z',
       }]}});
     }
@@ -29,10 +30,11 @@ async function fixture(page:Page, isOwner=false) {
       return route.fulfill({json:{name:user.name,business_date:'2026-12-28',windows:[{
         window:key,status:'review_required',business_date:'2026-12-28',independent:true,
         security_submitted:true,reception_submitted:true,security_revision:2,reception_revision:2,
-        security_original:{...counts(),chargeable_adult:4},reception_original:{...counts(),chargeable_adult:2},
-        security_corrected:{...counts(),chargeable_adult:4},reception_corrected:{...counts(),chargeable_adult:2},
-        count_difference:{...counts(),chargeable_adult:2},payment_unavailable_reason:'No verified pool receipt source.',
-        payment_evidence:null,security_minus_paid:null,reception_minus_paid:null,history:[],
+        security_original:{...counts(),chargeable_adult:4,chargeable_child:paid?2:0,included_guest:paid?1:0,reentry:paid?1:0},reception_original:{...counts(),chargeable_adult:2,chargeable_child:paid?2:0,included_guest:paid?1:0},
+        security_corrected:{...counts(),chargeable_adult:4,chargeable_child:paid?2:0,included_guest:paid?1:0,reentry:paid?1:0},reception_corrected:{...counts(),chargeable_adult:2,chargeable_child:paid?2:0,included_guest:paid?1:0},
+        count_difference:{...counts(),chargeable_adult:2,reentry:paid?1:0},payment_unavailable_reason:paid?null:'No verified pool receipt source.',
+        payment_evidence:paid?{quantities:{chargeable_adult:2,chargeable_child:2,other_chargeable:0},net_cash_centavos:45000,net_online_centavos:25025,tender_centavos:{cash_refunded:0,online_refunded:0}}:null,
+        security_minus_paid:paid?{chargeable_adult:2,chargeable_child:0,other_chargeable:0}:null,reception_minus_paid:paid?{chargeable_adult:0,chargeable_child:0,other_chargeable:0}:null,history:[],
       }]}});
     }
     if(url.pathname.endsWith('/events')){
@@ -54,7 +56,7 @@ test('staff sees one blind counter and an uncertain write retries the original U
   await page.setViewportSize({width:1536,height:864});
   await page.goto('/pool-admissions');
   await expect(page.getByRole('heading',{name:'Pool Count'})).toBeVisible();
-  const adults=page.getByRole('button',{name:/^Adult\s/});
+  const adults=page.getByRole('button',{name:/^Adults\s/});
   await expect(adults).toBeEnabled();
   await expect(page.getByText(/Payments unavailable|Confirmed net cash|Owner review/)).toHaveCount(0);
   await page.getByRole('spinbutton',{name:'Group size'}).fill('3');
@@ -62,6 +64,8 @@ test('staff sees one blind counter and an uncertain write retries the original U
   await expect(page.getByRole('button',{name:'Retry same entry'})).toBeVisible();
   await page.getByRole('button',{name:'Retry same entry'}).click();
   await expect(adults).toContainText('3');
+  await expect(page.getByRole('button',{name:/^Kids\s/})).toBeEnabled();
+  await expect(page.getByText('Chargeable admissions: 3')).toBeVisible();
   expect(calls).toHaveLength(2);
   expect(calls[0]).toBe(calls[1]);
   await page.evaluate(()=>{
@@ -79,10 +83,38 @@ test('owner comparison reports payment evidence unavailable, not zero, and fits 
   await page.setViewportSize({width:390,height:844});
   await page.goto('/pool-admissions');
   await expect(page.getByText('Payments unavailable:',{exact:false})).toBeVisible();
-  const adult=page.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Adult',exact:true})}).first();
+  const adult=page.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Adults',exact:true})}).first();
   await expect(adult).toContainText('4');
   await expect(adult).toContainText('2');
   await expect(adult).toContainText('—');
+  await expect(page.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Total chargeable',exact:true})})).toContainText('—');
   await expect(page.getByText('Confirmed net cash',{exact:false})).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+
+for (const [role, side] of [['lead','security'], ['lead','reception'], ['supervisor','reception']] as const) {
+  test(`reviewed ${role} in ${side} opens the same blind staff entry`, async({page})=>{
+    await fixture(page,false,role,side);
+    await page.goto('/pool-admissions');
+    await expect(page.getByRole('heading',{name:'Pool Count'})).toBeVisible();
+    await expect(page.getByRole('button',{name:/^Adults\s/})).toBeEnabled();
+    await expect(page.getByRole('region',{name:'Independent count'})).toHaveCount(1);
+    await expect(page.getByText(side==='security'?'Count each actual first entry; classify re-entry separately.':'Count admissions issued at Reception; enter payments in the existing payment form once.')).toBeVisible();
+    await expect(page.getByText(/Payments unavailable|Confirmed net cash|Owner review/)).toHaveCount(0);
+  });
+}
+
+
+test('owner sees adult and kid paid counts and total chargeable separately from free/re-entry',async({page})=>{
+  await fixture(page,true,'staff','security',true);
+  await page.setViewportSize({width:1536,height:864});await page.goto('/pool-admissions');
+  const row=(name:string)=>page.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})}).first();
+  await expect(page.getByRole('columnheader',{name:'Paid guests'})).toBeVisible();
+  await expect(row('Adults').getByRole('cell').last()).toHaveText('2');
+  await expect(row('Kids').getByRole('cell').last()).toHaveText('2');
+  await expect(row('Hotel guest (included)').getByRole('cell').last()).toHaveText('—');
+  await expect(row('Re-entry').getByRole('cell').last()).toHaveText('—');
+  const total=row('Total chargeable');await expect(total.getByRole('cell')).toHaveText(['6','4','2','4']);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1536);
 });

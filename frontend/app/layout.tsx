@@ -36,7 +36,7 @@ import './ui-clean-modern-pass.css';
 import './ui-product-prototype.css';
 import './workspace.css';
 import type { Metadata, Viewport } from 'next';
-import { AppShell } from '@/components/AppShell';
+import { ResortViewerBoundary } from '@/components/ResortViewerBoundary';
 import { PropertyMediaSync } from '@/components/PropertyMediaSync';
 import { RolePresentationSync } from '@/components/RolePresentationSync';
 
@@ -65,7 +65,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <PropertyMediaSync />
         <RolePresentationSync />
-        <AppShell>{children}</AppShell>
+        <ResortViewerBoundary>{children}</ResortViewerBoundary>
       </body>
     </html>
   );
