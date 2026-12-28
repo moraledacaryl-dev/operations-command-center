@@ -1,7 +1,8 @@
 import type { ManagedNotices, NoticeAudience, NoticeInbox } from './owner-notices';
 import type { ReceptionSnapshot, ReceptionWorkSession, PhysicalCashReceipt, PhysicalCashReview } from './reception';
 import { workErrorText } from './work-display';
-import { loginPath, passwordChangePath, receptionReturnFromLocation } from './auth-return';
+import type { AppShortcut } from './app-switcher';
+import { loginPath, passwordChangePath, workspaceReturnFromLocation } from './auth-return';
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '/api';
 
@@ -77,12 +78,12 @@ async function request<T>(path: string, init?: RequestInit, responseType: 'json'
   if (!res.ok) {
     if (res.status === 428 && typeof window !== 'undefined' && window.location.pathname !== '/change-password') {
       const body = await res.clone().json().catch(() => null);
-      if (body?.code === 'password_change_required') window.location.href = passwordChangePath(receptionReturnFromLocation(window.location.pathname, window.location.search));
+      if (body?.code === 'password_change_required') window.location.href = passwordChangePath(workspaceReturnFromLocation(window.location.pathname, window.location.search));
     }
     if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/login')) {
       window.localStorage.removeItem('cc_user');
       window.localStorage.removeItem('cc_department_id');
-      window.location.href = loginPath(receptionReturnFromLocation(window.location.pathname, window.location.search));
+      window.location.href = loginPath(workspaceReturnFromLocation(window.location.pathname, window.location.search));
     }
     throw await normalizedError(res, path);
   }
@@ -235,6 +236,9 @@ export const api = {
   comment: (resource: string, id: number, body: string, comment_type = 'General') => request<Entity>(`/${resource}/${id}/comments`, { method: 'POST', body: JSON.stringify({ body, comment_type }) }),
   login: (email: string, password: string) => request<Entity>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   logout: () => request<Entity>('/auth/logout', { method: 'POST' }),
+  appShortcuts: (signal: AbortSignal, account: number) => request<AppShortcut[]>('/auth/app-switcher', {
+    signal, headers: { 'X-Operations-User': String(account) },
+  }),
   me: () => request<Entity>('/auth/me'),
   users: () => request<Entity[]>('/users'),
   usersPage: (params: Record<string, any> = {}) => { const qs = new URLSearchParams(); Object.entries(params).forEach(([k,v]) => { if (v !== undefined && v !== null && v !== '') qs.set(k, String(v)); }); return request<CursorPage>(`/users/page?${qs}`); },
