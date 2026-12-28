@@ -157,3 +157,25 @@ def test_reported_in_house_uses_exact_linked_accounting_status_without_double_co
     assert missing["reported_in_house"]["value"] is None
     zero = overview_projection(now=NOW,mirror={**mirror,"rows":[rows[5],rows[6]]})["rooms"]
     assert zero["reported_in_house"]["value"] is None
+
+
+def test_reported_booked_physical_subset_never_implies_available_or_occupied():
+    evidence=source("complete_verified_room_registry",catalog_verified_at=(NOW-timedelta(hours=1)).isoformat(),
+                    physical_room_count=3,room_names=["Fictional A","Fictional B","Fictional C"],
+                    booked_rooms={"coverage":"reported_booked_physical_subset","count":2,
+                                  "names":["Fictional B","Fictional C"],
+                                  "oldest_mirrored_at":(NOW-timedelta(hours=2)).isoformat(),
+                                  "guest_name":"PRIVATE"})
+    rooms=overview_projection(now=NOW,room_registry=evidence)["rooms"]
+    assert rooms["total"]["value"]==3
+    assert rooms["registry"]["booked"]["value"]==2
+    assert rooms["registry"]["booked"]["state"]=="reported"
+    assert rooms["registry"]["booked_names"]==["Fictional B","Fictional C"]
+    assert rooms["available"]["value"] is None and rooms["occupied"]["value"] is None
+    assert "PRIVATE" not in str(rooms)
+    for update in ({"count":4},{"count":0},{"names":["Fictional B","Private guest"]},
+                   {"names":["Fictional B","Fictional B"]},
+                   {"oldest_mirrored_at":(NOW-timedelta(hours=24)).isoformat()}):
+        rooms=overview_projection(now=NOW,room_registry={**evidence,"booked_rooms":{**evidence["booked_rooms"],**update}})["rooms"]
+        assert rooms["registry"]["booked"]["value"] is None
+        assert rooms["registry"]["booked_names"] is None
