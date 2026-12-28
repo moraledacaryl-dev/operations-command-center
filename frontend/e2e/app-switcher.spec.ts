@@ -145,6 +145,9 @@ test('Reception routes planning and included sends independently and clears stal
       await expect(action).toHaveAttribute('rel','noopener noreferrer');
       expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
+    if (process.env.APP_SWITCHER_SCREENSHOT_DIR) {
+      await page.screenshot({path:process.env.APP_SWITCHER_SCREENSHOT_DIR + '/reception-' + viewport.width + '.png',fullPage:true});
+    }
     await expect(page.getByRole('link',{name:/Breakfast and extras|After-hours sales|View drawer/})).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   }
