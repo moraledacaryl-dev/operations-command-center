@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_BASE } from '@/lib/api';
 import { getStoredUser } from '@/lib/session';
@@ -162,11 +163,12 @@ export default function PoolAdmissionsPage() {
   const [blocked, setBlocked] = useState(true);
   const dateRef = useRef('');
   const same = useCallback(() => expected.current !== null && currentId() === expected.current, []);
+  const cancelReads = useCallback(() => { ++generation.current; }, []);
   const invalidate = useCallback(() => {
-    ++generation.current;
+    cancelReads();
     setCurrent(null); setReview([]); setBlocked(true);
     setError('Account changed. Reopen Pool Count under your own login.');
-  }, []);
+  }, [cancelReads]);
   const refresh = useCallback(async () => {
     const attempt = ++generation.current;
     setBlocked(true);
@@ -209,13 +211,13 @@ export default function PoolAdmissionsPage() {
     window.addEventListener('pageshow', restore);
     document.addEventListener('visibilitychange', check);
     return () => {
-      ++generation.current;
+      cancelReads();
       window.removeEventListener('storage', storage);
       window.removeEventListener('focus', check);
       window.removeEventListener('pageshow', restore);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [same, invalidate, refresh]);
+  }, [same, invalidate, refresh, cancelReads]);
 
   async function send(command: Pending) {
     if (!same()) { invalidate(); return; }
@@ -227,7 +229,10 @@ export default function PoolAdmissionsPage() {
       setPending(null); await refresh();
     } catch (e) {
       if (!same()) { invalidate(); return; }
-      setError((e as Error).message + ' Check the count before entering again.');
+      const message = (e as Error).message;
+      if (message.toLowerCase().includes('account changed')) { invalidate(); return; }
+      setBlocked(true); setCurrent(null); setReview([]);
+      setError(message + ' Check the count before entering again.');
       // Preserve the original UUID for an uncertain network response.
     } finally { busyRef.current = false; setBusy(false); }
   }
@@ -238,9 +243,9 @@ export default function PoolAdmissionsPage() {
                               expected_account_id: expected.current, expected_revision: revision } });
   }
   return <main className={styles.page}>
-    <header className={styles.row}><div><p className={styles.kicker}>Hidden Oasis</p><h1>Pool Count</h1></div><a href="/">Back to Operations</a></header>
+    <header className={styles.row}><div><p className={styles.kicker}>Hidden Oasis</p><h1>Pool Count</h1></div><Link href="/">Back to Operations</Link></header>
     {error && <p role="alert" className={styles.notice}>{error}</p>}
-    {!current && <div className={styles.row}><a href="/login">Sign in</a><button type="button" disabled={!same() || busy} onClick={() => void refresh()}>Check again</button></div>}
+    {!current && <div className={styles.row}><Link href="/login">Sign in</Link><button type="button" disabled={!same() || busy} onClick={() => void refresh()}>Check again</button></div>}
     {current && <p className={styles.muted}>{current.name} · {current.role === 'owner' ? 'Owner review' : current.role === 'security' ? 'Security' : 'Reception'}</p>}
     {pending && same() && <section className={styles.card}>
       <p>Entry not yet confirmed. Retry the exact entry, or refresh and check the recorded total before entering anything else.</p>
