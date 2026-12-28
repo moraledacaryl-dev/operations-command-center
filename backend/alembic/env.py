@@ -8,6 +8,7 @@ from app import models  # noqa: F401
 from app import owner_notice_models  # noqa: F401
 from app import foundation_models  # noqa: F401
 from app import staff_guide_models  # noqa: F401
+from app import pool_admission_models  # noqa: F401
 from app.routers import property_media  # noqa: F401
 
 config = context.config
