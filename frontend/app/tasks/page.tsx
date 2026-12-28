@@ -2,6 +2,7 @@
 
 import { displayWorkText } from '@/lib/work-display';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { api, Entity } from '@/lib/api';
 import { isOverduePropertyDay, propertyDateInput } from '@/lib/property-dates';
 import { Drawer } from '@/components/Drawer';
@@ -80,6 +81,9 @@ export default function TeamTasksPage() {
   const [peopleError, setPeopleError] = useState('');
   const [editing, setEditing] = useState(false);
   const openRequest = useRef(0);
+  const selectedActor = useRef<number | null>(null);
+  const handledTaskLink = useRef<string | null>(null);
+  const linkedTask = useSearchParams().get('task');
   const [query, setQuery] = useState('');
   const [view, setView] = useState<'Board' | 'List'>('Board');
   const [actionNote, setActionNote] = useState('');
@@ -142,6 +146,9 @@ export default function TeamTasksPage() {
 
   async function move(item: Entity, status: string) {
     if (busy) return;
+    if (!selectedActor.current || Number(getStoredUser()?.id) !== selectedActor.current) {
+      setSelected(null); setError('Your account changed. Open the task again.'); return;
+    }
     setBusy(true);
     try {
       const updated = await api.workflowAction('tasks', item.id, status, { note: actionNote.trim() || null });
@@ -152,16 +159,41 @@ export default function TeamTasksPage() {
     finally { setBusy(false); }
   }
 
-  async function openTask(id: number) {
+  const openTask = useCallback(async (id: number) => {
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const actor = Number(getStoredUser()?.id);
+    if (!Number.isSafeInteger(actor) || actor <= 0) return;
     const request = ++openRequest.current;
+    const sameActor = () => Number(getStoredUser()?.id) === actor;
     try {
+      // The canonical detail endpoint applies current department and record
+      // authorization even when a task came from another assigned department.
       const detail = await api.get('tasks', id);
-      if (request === openRequest.current) { setSelected(detail); setEditing(false); setError(''); setActionNote(''); }
-    } catch (err: any) { if (request === openRequest.current) setError(err.message || 'Task could not be opened.'); }
-  }
+      if (request === openRequest.current && sameActor() && Number(detail.id) === id) {
+        selectedActor.current = actor;
+        setSelected(detail); setEditing(false); setError(''); setActionNote('');
+      }
+    } catch (err: any) { if (request === openRequest.current && sameActor()) setError(err.message || 'Task could not be opened.'); }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || loading) return;
+    if (!linkedTask) { handledTaskLink.current = null; return; }
+    if (handledTaskLink.current === linkedTask) return;
+    handledTaskLink.current = linkedTask;
+    if (!/^[1-9][0-9]*$/.test(linkedTask) || !Number.isSafeInteger(Number(linkedTask))) {
+      setError('This task link is invalid.'); return;
+    }
+    setSelected(null);
+    selectedActor.current = null;
+    void openTask(Number(linkedTask));
+  }, [linkedTask, hydrated, loading, openTask]);
 
   async function saveTask(payload: Entity) {
     if (!selected || busy || !canManageWork) return;
+    if (!selectedActor.current || Number(getStoredUser()?.id) !== selectedActor.current) {
+      setSelected(null); setError('Your account changed. Open the task again.'); return;
+    }
     const id = selected.id;
     setBusy(true); setError('');
     try {
@@ -211,7 +243,7 @@ export default function TeamTasksPage() {
         </div>
       </section>)}
     </div> : <div className="task-list" data-testid="tasks-list">{visible.map(item => <button type="button" className="card task-list-item" key={item.id} onClick={() => void openTask(item.id)}><span className="task-list-state">{item.status}</span><strong>{displayWorkText(item.title)}</strong>{isMarketing ? <AreaNames areas={item.marketing_areas} /> : null}<span className="muted ops-task-date"><Icon name="clock" />{dueLabel(item.due_date)}</span><Pill value={item.priority || 'Normal'} /></button>)}{!visible.length ? <div className="empty">No tasks match this search.</div> : null}</div>}
-    <Drawer item={selected} title={selected?.title || "Team task"} onClose={() => { ++openRequest.current; setSelected(null); setEditing(false); }}>
+    <Drawer item={selected} title={selected?.title || "Team task"} onClose={() => { ++openRequest.current; selectedActor.current = null; setSelected(null); setEditing(false); }}>
       {error ? <div className="pill urgent" role="alert" style={{ marginBottom: 12 }}>{error}</div> : null}
       {selected && canManageWork ? editing ? <TaskEditor key={selected.id} item={selected} people={assigneesFor(people, selected.department_id)} busy={busy} marketing={Number(selected.department_id) === marketingDepartmentId} onSave={saveTask} onCancel={() => { setEditing(false); setError(''); }} /> : <div className="toolbar"><button className="btn secondary" disabled={busy} onClick={() => setEditing(true)}>Edit task</button><button className="btn secondary" disabled={busy} onClick={() => void openTask(selected.id)}>Refresh details</button></div> : null}
       {peopleError && editing ? <p role="status">{peopleError}</p> : null}
