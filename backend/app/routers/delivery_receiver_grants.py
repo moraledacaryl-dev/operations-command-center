@@ -145,18 +145,30 @@ def inventory_call(path,payload):
         r.raise_for_status();return r.json()
     except (httpx.HTTPError,ValueError):raise HTTPException(503,'Confirmation unavailable; retry the same receipt without changing its reference')
 
+def receiver_context(db, user):
+    grant = current_receiver(db, user)
+    return f"{user.id}:{grant['grant_revision']}"
+
+
+def require_delivery_actor(actor: str = Header(alias="X-Delivery-Actor"),
+                           user: models.User = Depends(require_user), db: Session = Depends(get_db)):
+    # Only a precondition. Inventory always receives the authenticated identity.
+    if actor != receiver_context(db, user):
+        raise HTTPException(409, "Receiver or permission changed. Reopen Expected deliveries.")
+    return user
+
+
 @router.get('/expected-deliveries')
 def my_deliveries(user:models.User=Depends(require_user),db:Session=Depends(get_db)):
-    current_receiver(db,user)
+    actor = receiver_context(db, user)
     rows=inventory_call('list',{'receiver_id':user.id})
     # Defense in depth: allowlist even the trusted Inventory service response.
     try:
-        return [{**({'cod_amount_due':d['cod_amount_due'],'cod_payment_reported':d['cod_payment_reported']} if 'cod_amount_due' in d else {}),'id':d['id'],'revision':d['revision'],'destination':d['destination'],'status':d['status'],'lines':[{k:l[k] for k in ('id','item_name','unit','expected_quantity','remaining_quantity')} for l in d['lines']]} for d in rows]
+        return [{'receiver_context':actor, **({'cod_amount_due':d['cod_amount_due'],'cod_payment_reported':d['cod_payment_reported']} if 'cod_amount_due' in d else {}),'id':d['id'],'revision':d['revision'],'destination':d['destination'],'status':d['status'],'lines':[{k:l[k] for k in ('id','item_name','unit','expected_quantity','remaining_quantity')} for l in d['lines']]} for d in rows]
     except (KeyError,TypeError):raise HTTPException(503,'Invalid expected delivery response')
 
 @router.post('/expected-deliveries/{delivery_id}/receipt',status_code=201)
-def confirm_delivery(delivery_id:str,p:ReceivePayload,user:models.User=Depends(require_user),db:Session=Depends(get_db)):
-    current_receiver(db,user)
+def confirm_delivery(delivery_id:str,p:ReceivePayload,user:models.User=Depends(require_delivery_actor)):
     import uuid
     try: uuid.UUID(delivery_id)
     except ValueError:raise HTTPException(404,'Assigned delivery not found')
@@ -175,8 +187,7 @@ class CODPaymentPayload(BaseModel):
     discrepancy:Annotated[str,StringConstraints(strip_whitespace=True,max_length=240)]=''
 
 @router.post('/expected-deliveries/{delivery_id}/cod-payment',status_code=201)
-def report_cod(delivery_id:str,p:CODPaymentPayload,user:models.User=Depends(require_user),db:Session=Depends(get_db)):
-    current_receiver(db,user)
+def report_cod(delivery_id:str,p:CODPaymentPayload,user:models.User=Depends(require_delivery_actor)):
     import uuid
     try:uuid.UUID(delivery_id)
     except ValueError:raise HTTPException(404,'Assigned delivery not found')
