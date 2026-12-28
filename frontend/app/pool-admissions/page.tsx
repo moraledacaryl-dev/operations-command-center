@@ -7,8 +7,8 @@ import { getStoredUser } from '@/lib/session';
 import styles from './pool.module.css';
 
 const LABELS = {
-  chargeable_adult: 'Adult',
-  chargeable_child: 'Child',
+  chargeable_adult: 'Adults',
+  chargeable_child: 'Kids',
   other_chargeable: 'Other chargeable admission',
   included_guest: 'Hotel guest (included)',
   complimentary: 'Complimentary',
@@ -43,6 +43,10 @@ type Pending = {
   path: string; payload: Record<string, unknown>;
 };
 const CATEGORIES = Object.keys(LABELS) as Category[];
+const CHARGEABLE = ['chargeable_adult','chargeable_child','other_chargeable'] as const;
+const chargeableTotal = (counts: Counts) => CHARGEABLE.reduce((n, key) => n + counts[key], 0);
+const confirmedPaidTotal = (counts: Partial<Counts> | undefined) => counts && CHARGEABLE.every(key => Number.isSafeInteger(counts[key]) && Number(counts[key]) >= 0)
+  ? CHARGEABLE.reduce((n,key) => n + Number(counts[key]),0) : null;
 const pesos = (centavos: number) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(centavos / 100);
 const timeLabel = (value: string) => new Date(value).toLocaleTimeString('en-PH', {
   timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit',
@@ -87,7 +91,7 @@ function StaffCounter({ data, pending, blocked, onSend }:{
         <span>{LABELS[key]}</span><strong>{data.counts[key]}</strong>
         <span>{data.can_count ? `+${validQuantity ? quantity : ''}` : ''}</span>
       </button>)}</div>
-    <div className={styles.row}><strong>Total observations: {Object.values(data.counts).reduce((a,b) => a+b,0)}</strong>
+    <div className={styles.row}><div><strong>Chargeable admissions: {chargeableTotal(data.counts)}</strong><br/><span className={styles.muted}>Total observations: {Object.values(data.counts).reduce((a,b) => a+b,0)}</span></div>
       {data.can_count && <button type="button" disabled={blocked || !!pending} onClick={() => setCorrection(!correction)}>Correct count</button>}</div>
     {correction && data.can_count && <div className={styles.correction}>
       <label>Category <select value={category} onChange={e => setCategory(e.target.value as Category)}>
@@ -121,11 +125,12 @@ function OwnerReviewCard({ data, blocked, onCorrect }:{
     {!data.payment_evidence && <p role="status" className={styles.notice}>Payments unavailable: {data.payment_unavailable_reason || 'Verify the pool receipt source first.'} No amount or paid quantity is assumed.</p>}
     {data.payment_evidence && <div className={styles.row}><span>Confirmed net cash {pesos(data.payment_evidence.net_cash_centavos)}</span>
       <span>Confirmed net online {pesos(data.payment_evidence.net_online_centavos)}</span></div>}
-    <div className={styles.tableWrap}><table><thead><tr><th scope="col">Category</th><th scope="col">Security</th><th scope="col">Reception</th><th scope="col">Difference</th><th scope="col">Paid receipts</th></tr></thead>
+    <div className={styles.tableWrap}><table><thead><tr><th scope="col">Category</th><th scope="col">Security</th><th scope="col">Reception</th><th scope="col">Difference</th><th scope="col">Paid guests</th></tr></thead>
       <tbody>{CATEGORIES.map(key => <tr key={key}><th scope="row">{LABELS[key]}</th>
         <td title={`Original: ${data.security_original[key]}`}>{data.security_corrected[key]}</td>
         <td title={`Original: ${data.reception_original[key]}`}>{data.reception_corrected[key]}</td>
         <td>{data.count_difference[key]}</td><td>{data.payment_evidence?.quantities[key] ?? '—'}</td></tr>)}</tbody>
+      <tfoot><tr><th scope="row">Total chargeable</th><td>{chargeableTotal(data.security_corrected)}</td><td>{chargeableTotal(data.reception_corrected)}</td><td>{chargeableTotal(data.count_difference)}</td><td>{confirmedPaidTotal(data.payment_evidence?.quantities) ?? '—'}</td></tr></tfoot>
     </table></div>
     {data.security_minus_paid && data.reception_minus_paid && <details><summary>Paid admission differences</summary>
       <ul>{CATEGORIES.filter(key => key in (data.security_minus_paid || {})).map(key => <li key={key}>{LABELS[key]}: Security {data.security_minus_paid?.[key]}, Reception {data.reception_minus_paid?.[key]}</li>)}</ul></details>}

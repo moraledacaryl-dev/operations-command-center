@@ -28,6 +28,7 @@ from .routers.delivery_receiver_grants import router as delivery_receiver_grants
 from .routers.project_workspace import router as project_workspace_router
 from .routers.my_work import router as my_work_router
 from .routers.reception import router as reception_router
+from .routers.parent_resort_overview import router as parent_overview_router
 from .routers.owner_notices import router as owner_notices_router
 from .routers.notifications import router as notifications_router
 from .routers.marketing import router as marketing_router
@@ -136,6 +137,7 @@ app.include_router(project_workspace_router)
 app.include_router(review_router)
 app.include_router(my_work_router)
 app.include_router(reception_router)
+app.include_router(parent_overview_router)
 app.include_router(owner_notices_router)
 app.include_router(notifications_router)
 app.include_router(marketing_router)

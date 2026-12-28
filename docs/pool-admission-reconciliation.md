@@ -117,7 +117,11 @@ Configuration is default deny: `POOL_ADMISSIONS_ENABLED=true` is required;
 Reception crosswalk, `POOL_ADMISSION_SECURITY_STAFF_LINKS_JSON` is a separate
 reviewed mapping, and `POOL_ADMISSION_OWNER_USER_IDS_JSON` is a bounded list of
 exact active named owner local IDs. Cross-role duplicate local or canonical
-IDs reject the scope. Current staff role and department must match, first-login
+IDs reject the scope. The allowed current operational titles are staff, lead and
+supervisor, but an operational title alone grants nothing: the exact reviewed
+local/canonical mapping and current department must still match. Leads and
+supervisors see the same blind count, not owner comparison; managers, admins
+and unreviewed owners receive no pool grant. First-login
 password change must be complete, owner role and exact owner ID are both required
 for comparison and corrections, and a changed expected local account rejects the
 request. When the existing named Reception work sessions are enabled, each
@@ -171,3 +175,5 @@ invalid schedules. The standalone page uses the current account ID before each
 write and hides data on an account switch; retries preserve the exact UUID.
 Successful deployment of the draft is not authorised. The user requested the
 feature, not an activation bypass.
+
+Adults and Kids use separate counters and confirmed paid receipt quantities. Totals separate chargeable admissions from all observations, including hotel guests, complimentary entry, non-chargeable visitors and re-entry. Owner comparison shows paid guests, not number of receipts; unavailable payment evidence stays blank. No price or rate is inferred.
