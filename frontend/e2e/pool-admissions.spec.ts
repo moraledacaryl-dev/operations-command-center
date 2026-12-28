@@ -28,7 +28,7 @@ async function fixture(page:Page, isOwner=false, role:'staff'|'lead'|'supervisor
     if(url.pathname === '/api/pool-admissions/review') {
       expect(isOwner).toBe(true);
       return route.fulfill({json:{name:user.name,business_date:'2026-12-28',windows:[{
-        window:key,status:'review_required',business_date:'2026-12-28',independent:true,
+        window:key,register_link_allowed:true,status:'review_required',business_date:'2026-12-28',independent:true,
         security_submitted:true,reception_submitted:true,security_revision:2,reception_revision:2,
         security_original:{...counts(),chargeable_adult:4,chargeable_child:paid?2:0,included_guest:paid?1:0,reentry:paid?1:0},reception_original:{...counts(),chargeable_adult:2,chargeable_child:paid?2:0,included_guest:paid?1:0},
         security_corrected:{...counts(),chargeable_adult:4,chargeable_child:paid?2:0,included_guest:paid?1:0,reentry:paid?1:0},reception_corrected:{...counts(),chargeable_adult:2,chargeable_child:paid?2:0,included_guest:paid?1:0},
@@ -58,7 +58,7 @@ test('staff sees one blind counter and an uncertain write retries the original U
   await expect(page.getByRole('heading',{name:'Pool Count'})).toBeVisible();
   const adults=page.getByRole('button',{name:/^Adults\s/});
   await expect(adults).toBeEnabled();
-  await expect(page.getByText(/Payments unavailable|Confirmed net cash|Owner review/)).toHaveCount(0);
+  await expect(page.getByText(/Payments unavailable|Confirmed net cash|Owner review|Review Pool register in Accounting/)).toHaveCount(0);
   await page.getByRole('spinbutton',{name:'Group size'}).fill('3');
   await adults.click();
   await expect(page.getByRole('button',{name:'Retry same entry'})).toBeVisible();
@@ -83,6 +83,8 @@ test('owner comparison reports payment evidence unavailable, not zero, and fits 
   await page.setViewportSize({width:390,height:844});
   await page.goto('/pool-admissions');
   await expect(page.getByText('Payments unavailable:',{exact:false})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Review Pool register in Accounting'}))
+    .toHaveAttribute('href','https://accounting.hiddenoasis.app/pool-day-close?pool_day=2026-12-28');
   const adult=page.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Adults',exact:true})}).first();
   await expect(adult).toContainText('4');
   await expect(adult).toContainText('2');
@@ -101,7 +103,7 @@ for (const [role, side] of [['lead','security'], ['lead','reception'], ['supervi
     await expect(page.getByRole('button',{name:/^Adults\s/})).toBeEnabled();
     await expect(page.getByRole('region',{name:'Independent count'})).toHaveCount(1);
     await expect(page.getByText(side==='security'?'Count each actual first entry; classify re-entry separately.':'Count admissions issued at Reception; enter payments in the existing payment form once.')).toBeVisible();
-    await expect(page.getByText(/Payments unavailable|Confirmed net cash|Owner review/)).toHaveCount(0);
+    await expect(page.getByText(/Payments unavailable|Confirmed net cash|Owner review|Review Pool register in Accounting/)).toHaveCount(0);
   });
 }
 

@@ -7,7 +7,7 @@ import time
 import httpx
 
 from ..security import _is_placeholder
-from .parent_resort_overview import PROPERTY
+from .parent_resort_overview import PROPERTY, INTRADAY
 
 URL = "http://127.0.0.1:8000/api/integrations/reception/parent-pool-payments"
 COVERAGE = "complete_pool_receipt_evidence"
@@ -35,13 +35,54 @@ def _fetch(key):
             return json.loads(body, object_pairs_hook=_unique_fields)
 
 
+def _valid_report(totals):
+    limits = {"receipt_count": 1000, "centavos": 10_000_000_000, "adults": 100_000, "children": 100_000}
+    return (isinstance(totals, dict) and totals.keys() == limits.keys()
+            and all(type(totals[k]) is int and 0 <= totals[k] <= maximum for k, maximum in limits.items())
+            and 0 < totals["receipt_count"] <= min(totals["centavos"], totals["adults"] + totals["children"]))
+
+
+def _reports(data, result):
+    count = pending = 0
+    for method in ("cash", "gcash"):
+        group = data[method]
+        if not isinstance(group, dict) or group.keys() != {"submitted", "verified"}:
+            return None
+        reported, verified = group["submitted"], group["verified"]
+        if reported is None and verified is None:
+            continue
+        if not _valid_report(reported):
+            return None
+        count += reported["receipt_count"]
+        pending += reported["receipt_count"]
+        if verified is not None:
+            if not _valid_report(verified):
+                return None
+            # The remaining reports must themselves be possible receipts.
+            remainder = {k: reported[k] - verified[k] for k in reported}
+            if any(remainder.values()) and not _valid_report(remainder):
+                return None
+            pending -= verified["receipt_count"]
+        for kind, totals in group.items():
+            if totals is not None:
+                for target, source in (("centavos", "centavos"), ("adults", "adults"), ("kids", "children")):
+                    result[f"{method}_{kind}_{target}"] = totals[source]
+    if not 0 < count <= 1000:
+        return None
+    return {**result, "pending_receipt_count": pending}
+
+
 def _projection(data):
     fields = {"property_id", "business_date", "observed_at", "coverage", "currency"}
     if (not isinstance(data, dict) or data.keys() != fields | {"cash", "gcash"}
-            or data["property_id"] != PROPERTY or data["coverage"] != COVERAGE or data["currency"] != "PHP"):
+            or data["property_id"] != PROPERTY or data["currency"] != "PHP"):
         return None
 
     result = {field: data[field] for field in fields}
+    if data["coverage"] == INTRADAY and os.getenv("PARENT_RESORT_OVERVIEW_POOL_INTRADAY_ENABLED") == "true":
+        return _reports(data, result)
+    if data["coverage"] != COVERAGE:
+        return None
     # A complete, independently reviewed register has no unresolved receipts.
     # Its recorded and verified columns cover the same evidence, never sums
     # to be added together. Unreviewed data does not enter this adapter.

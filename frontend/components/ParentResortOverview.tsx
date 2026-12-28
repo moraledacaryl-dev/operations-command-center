@@ -105,6 +105,8 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
             
             <div>Original submitted first entries only; excludes re-entry, visitors and unclassified entries.</div>
           </div>}
+          {data.pool.pending.state === 'reported' && <p className="pro-note"><strong style={{fontSize:15}}>Receipts so far</strong> · Awaiting the final register check.</p>}
+          {data.pool.pending.state === 'verified' && data.pool.pending.value === 0 && <p className="pro-note"><strong style={{fontSize:15}}>Register reconciled</strong> · Cash and GCash checked against the original receipts.</p>}
           <table className="pro-payments"><thead><tr><th scope="col">Method</th><th scope="col">Submitted</th><th scope="col">Verified</th></tr></thead><tbody>
             <MoneyRow label="Cash" payment={data.pool.payments.cash} />
             <MoneyRow label="GCash" payment={data.pool.payments.gcash} />
@@ -112,7 +114,7 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
             {showOptional(data.pool.payments.other) && <MoneyRow label="Other" payment={data.pool.payments.other} />}
           </tbody></table>
           <div className="pro-pending">Receipts pending review: <strong>{display(data.pool.pending)}</strong><Status metric={data.pool.pending} recorded /></div>
-          <p className="pro-note">Verified is part of submitted. Do not add the columns. Discounts may change the amount per admission.</p>
+          <p className="pro-note">Verified amounts are included in submitted totals. Security counts entries separately.</p>
         </section>}
         {showChiller && <section className="pro-card" aria-label="Chiller sales"><h2>Chiller</h2>{data.sections?.chiller === false && <p className="pro-note">Source not connected yet.</p>}<NumberCard label="Confirmed sales" metric={data.chiller.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.chiller.pending)}</strong><Status metric={data.chiller.pending} recorded /></div></section>}
         {showIceCream && <section className="pro-card" aria-label="Ice cream sales"><h2>Ice cream</h2>{data.sections?.ice_cream === false && <p className="pro-note">Source not connected yet.</p>}<NumberCard label="Confirmed sales" metric={data.ice_cream.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.ice_cream.pending)}</strong><Status metric={data.ice_cream.pending} recorded /></div></section>}

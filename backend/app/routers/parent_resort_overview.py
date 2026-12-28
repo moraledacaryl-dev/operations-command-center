@@ -44,8 +44,8 @@ def parent_overview(user: models.User = Depends(require_user), db: Session = Dep
     if not parent_viewer_is_isolated(db, user):
         raise HTTPException(status_code=403, detail="Resort overview access is not enabled.")
     # No user identifiers, booking rows/refs, balances, raw payment details or
-    # payroll records cross this boundary. Pool payments require Accounting
-    # register proof. Chiller and Ice Cream have no complete source.
+    # payroll records cross this boundary. Accounting labels partial reports separately
+    # from the certified register. Chiller and Ice Cream have no complete source.
     mirror = parent_room_mirror()
     registry = parent_room_registry()
     payment = parent_pool_payments()
