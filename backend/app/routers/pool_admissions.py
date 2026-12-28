@@ -59,7 +59,10 @@ def _actor(db, user, expected_account, *, lock=False):
     if user.role == "owner" and account in owners:
         # Owner is a reviewed local account, not a payroll identity claim.
         return domain.Actor(account, "owner:" + account, None, True)
-    if user.role != "staff":
+    # Operational titles do not confer pool access. Each permitted role still
+    # needs the exact named, disjoint canonical scope and current department
+    # below; a lead/supervisor remains a blind counter, never an owner reviewer.
+    if user.role not in {"staff", "lead", "supervisor"}:
         _fail(403, "Pool count access is not assigned.")
     departments = {dept["name"] for dept in user_departments(db, user)}
     if account in rec and "Front Desk" in departments:
