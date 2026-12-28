@@ -205,5 +205,8 @@ def test_registry_adapter_default_off_wrong_property_and_key_collision(monkeypat
     assert registry.parent_room_registry() is None
     assert not calls
     monkeypatch.delenv("RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY")
+    monkeypatch.setenv("RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY",key)
+    assert registry.parent_room_registry() is None
+    monkeypatch.delenv("RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY")
     assert registry.parent_room_registry()["coverage"] == "verified_mapped_room_subset"
     assert calls == [key]

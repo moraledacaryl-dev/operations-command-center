@@ -32,7 +32,7 @@ def parent_room_registry():
     other_keys = {os.getenv(name, "").strip() for name in (
         "SESSION_SECRET", "RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY", "RECEPTION_ACCOUNTING_CASH_KEY",
         "RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY", "RECEPTION_POS_SUMMARY_KEY", "RECEPTION_STAFFING_KEY",
-        "POOL_ADMISSION_RECEIPT_SOURCE_KEY",
+        "POOL_ADMISSION_RECEIPT_SOURCE_KEY", "RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY", "ACCOUNTING_POOL_RECEIPTS_KEY",
     )}
     if (len(key) < 32 or len(set(key)) < 12 or not re.fullmatch(r"[!-~]+", key)
             or key.casefold().startswith(("changeme", "replace", "placeholder")) or key in other_keys):
