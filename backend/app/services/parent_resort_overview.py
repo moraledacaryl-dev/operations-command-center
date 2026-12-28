@@ -16,15 +16,20 @@ MAX_AGE = timedelta(minutes=2)
 ROLE = "resort_viewer"
 
 
+def approved_parent_ids(*, env=None):
+    env = os.environ if env is None else env
+    ids = env.get("PARENT_RESORT_OVERVIEW_USER_IDS", "").split(",")
+    if not ids or any(not re.fullmatch(r"[1-9][0-9]{0,9}", item.strip()) for item in ids):
+        return set()
+    return {int(item.strip()) for item in ids}
+
+
 def parent_overview_allowed(user, *, env=None):
     """An additional gate, not a substitute for isolated role/API authorization."""
     env = os.environ if env is None else env
     if env.get("PARENT_RESORT_OVERVIEW_ENABLED") != "true":
         return False
-    ids = env.get("PARENT_RESORT_OVERVIEW_USER_IDS", "").split(",")
-    if not ids or any(not re.fullmatch(r"[1-9][0-9]{0,9}", item.strip()) for item in ids):
-        return False
-    approved = {int(item.strip()) for item in ids}
+    approved = approved_parent_ids(env=env)
     return (getattr(user, "role", None) == ROLE
             and getattr(user, "is_active", False) is True
             and type(getattr(user, "id", None)) is int and user.id in approved)
@@ -101,6 +106,42 @@ def _reported(source, schedule, now):
             "value": count or None, "observed_at": stamp.isoformat()}
 
 
+
+def _reported_in_house(source, now):
+    """Known linked mirror cohort using Accounting's guest-movement list rule.
+
+    This is not Accounting's checked-in summary or actual physical occupancy.
+    The mirror is date-bounded/partial, so only explicitly verified eligible
+    booking groups can contribute; absent status and zero are not completeness.
+    """
+    if (not isinstance(source, dict) or source.get("coverage") != "partial_booking_mirror"
+            or source.get("complete_manifest_verified") is not False
+            or source.get("business_date") != now.astimezone(ZONE).date().isoformat()):
+        return _empty()
+    stamp = _stamp(source.get("fetched_at"), now)
+    if stamp is None:
+        return _empty()
+    if now - stamp > MAX_AGE or stamp.astimezone(ZONE).date() != now.astimezone(ZONE).date():
+        return _empty("stale", stamp.isoformat())
+    rows = source.get("rows")
+    if not isinstance(rows, list) or len(rows) > 100 or any(
+            not isinstance(row, dict) or row.get("schedule") not in {"arrival", "checkout", "overnight"}
+            for row in rows):
+        return _empty()
+    seen, count = set(), 0
+    for row in rows:
+        ref, status = row.get("accounting_booking_ref"), row.get("accounting_status")
+        if not isinstance(ref, str) or not re.fullmatch(r"BOOK-[1-9][0-9]{0,15}", ref):
+            continue  # no verified local group identity
+        if ref in seen:
+            return _empty()  # ambiguous duplicate source identity
+        seen.add(ref)
+        if status == "checked_in" or (status == "confirmed" and row["schedule"] in {"arrival", "overnight"}):
+            count += 1
+    return {"state": "reported" if count else "unavailable",
+            "value": count or None, "observed_at": stamp.isoformat()}
+
+
 def _security_projection(source, now):
     """Submitted window count can be reported without claiming a full day."""
     fallback = {"admissions": _measure(source, "security_admissions", "complete_security_admissions", now),
@@ -143,7 +184,46 @@ def _security_projection(source, now):
                                 "last_submitted_at": submitted_at.isoformat()}}
 
 
-def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
+
+def _registry_projection(source, now):
+    if (not isinstance(source, dict) or source.get("property_id") != PROPERTY
+            or source.get("business_date") != now.astimezone(ZONE).date().isoformat()
+            or source.get("coverage") not in {"verified_mapped_room_subset", "complete_verified_room_registry"}):
+        return None
+    stamp = _stamp(source.get("observed_at"), now)
+    proof = _stamp(source.get("catalog_verified_at"), now)
+    count = source.get("physical_room_count")
+    if not stamp or not proof or proof > stamp or type(count) is not int or not 1 <= count <= 512:
+        return None
+    if (now - stamp > MAX_AGE or now - proof >= timedelta(hours=24)
+            or stamp.astimezone(ZONE).date() != now.astimezone(ZONE).date()):
+        return {"mapped": _empty("stale", proof.isoformat()), "complete": False,
+                "names": None, "catalog_verified_at": proof.isoformat()}
+    names = source.get("room_names")
+    if names is not None and (not isinstance(names, list) or len(names) != count
+            or any(not isinstance(name, str) or not name or len(name) > 100
+                   or not name.isprintable() or name.strip() != name for name in names)
+            or len({name.casefold() for name in names}) != count):
+        return None
+    booked = source.get("booked_rooms")
+    booked_metric, booked_names = _empty(), None
+    if isinstance(booked, dict) and booked.get("coverage") == "reported_booked_physical_subset":
+        booked_count, labels = booked.get("count"), booked.get("names")
+        mirrored = _stamp(booked.get("oldest_mirrored_at"), now)
+        if (type(booked_count) is int and 1 <= booked_count <= count and mirrored and mirrored <= stamp
+                and now - mirrored < timedelta(hours=24)
+                and (labels is None or (names is not None and isinstance(labels, list)
+                    and len(labels) == booked_count and all(isinstance(label, str) and label in names for label in labels)
+                    and len(set(labels)) == booked_count))):
+            booked_metric = {"state": "reported", "value": booked_count, "observed_at": mirrored.isoformat()}
+            booked_names = labels
+    return {"mapped": {"state": "verified", "value": count, "observed_at": stamp.isoformat()},
+            "booked": booked_metric, "booked_names": booked_names,
+            "complete": source["coverage"] == "complete_verified_room_registry",
+            "names": names, "catalog_verified_at": proof.isoformat()}
+
+
+def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None, room_registry=None,
                         pool_count=None, pool_payment=None, chiller=None, ice_cream=None):
     """Project approved source envelopes into an allowlisted, no-PII shape.
 
@@ -181,13 +261,18 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
                 provisional, confirmed = _empty(), _empty()
             ages[f"submitted_{age}"], ages[f"verified_{age}"] = provisional, confirmed
         pool_methods[method] = {"submitted": submitted, "verified": verified, "admissions": ages}
+    registry = _registry_projection(room_registry, now)
+    total = registry["mapped"] if registry and registry["complete"] else _measure(room_units, "physical_room_count", "verified_physical_room_registry", now)
     return {
         "business_date": now.astimezone(ZONE).date().isoformat(),
         "rooms": {
-            "total": _measure(room_units, "physical_room_count", "verified_physical_room_registry", now),
+            "total": total,
+            "registry": registry,
+            "available": _empty(),  # no complete booking and blocked-room manifest yet
             "occupied": _measure(actual_rooms, "occupied_room_count", "verified_actual_room_state", now),
             "arrivals": _measure(actual_rooms, "confirmed_arrivals", "verified_actual_room_state", now),
             "departures": _measure(actual_rooms, "confirmed_departures", "verified_actual_room_state", now),
+            "reported_in_house": _reported_in_house(mirror, now),
             "reported_arrivals": _reported(mirror, "arrival", now),
             "reported_departures": _reported(mirror, "checkout", now),
         },

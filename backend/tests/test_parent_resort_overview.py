@@ -105,3 +105,77 @@ def test_tender_age_quantities_only_from_exact_source_and_verified_subsets():
     assert result["cash"]["admissions"]["verified_kids"]["value"] is None
     assert result["gcash"]["admissions"]["submitted_adults"]["value"] is None
     assert result["gcash"]["admissions"]["submitted_kids"]["value"] is None
+
+
+def test_room_registry_is_exact_scoped_mapped_subset_or_complete_with_no_occupancy():
+    evidence = source("verified_mapped_room_subset", catalog_verified_at=(NOW-timedelta(hours=1)).isoformat(),
+                      physical_room_count=2, room_names=["Fictional room A","Fictional room B"],
+                      guest_name="PRIVATE GUEST", booking_ref="PRIVATE BOOKING")
+    result = overview_projection(now=NOW, room_registry=evidence)["rooms"]
+    assert result["registry"]["mapped"]["value"] == 2
+    assert result["registry"]["complete"] is False
+    assert result["registry"]["names"] == ["Fictional room A","Fictional room B"]
+    assert result["total"]["value"] is None and result["occupied"]["value"] is None
+    assert "PRIVATE" not in str(result)
+    complete = overview_projection(now=NOW, room_registry={**evidence,"coverage":"complete_verified_room_registry"})["rooms"]
+    assert complete["total"]["value"] == 2 and complete["occupied"]["value"] is None
+    stale = overview_projection(now=NOW, room_registry={**evidence,"catalog_verified_at":(NOW-timedelta(hours=24)).isoformat()})["rooms"]
+    assert stale["registry"]["mapped"]["state"] == "stale" and stale["registry"]["names"] is None
+    wrong = overview_projection(now=NOW, room_registry={**evidence,"property_id":"999"})["rooms"]
+    assert wrong["registry"] is None
+    duplicate = overview_projection(now=NOW, room_registry={**evidence,"room_names":["A","a"]})["rooms"]
+    assert duplicate["registry"] is None
+
+
+def test_reported_in_house_uses_exact_linked_accounting_status_without_double_count():
+    rows = [
+        {"schedule":"arrival","accounting_status":"confirmed","accounting_booking_ref":"BOOK-1"},
+        {"schedule":"arrival","accounting_status":"checked_in","accounting_booking_ref":"BOOK-2"},
+        {"schedule":"arrival","accounting_status":"confirmed","accounting_booking_ref":"BOOK-3"},
+        {"schedule":"overnight","accounting_status":"confirmed","accounting_booking_ref":"BOOK-4"},
+        {"schedule":"overnight","accounting_status":"checked_in","accounting_booking_ref":"BOOK-5"},
+        {"schedule":"checkout","accounting_status":"confirmed","accounting_booking_ref":"BOOK-6"},
+        {"schedule":"checkout","accounting_status":"checked_out","accounting_booking_ref":"BOOK-7"},
+        {"schedule":"overnight","accounting_status":"checked_out","accounting_booking_ref":"BOOK-8"},
+        {"schedule":"arrival","accounting_booking_ref":"BOOK-9","guest_name":"PRIVATE"},
+    ]
+    mirror = {"coverage":"partial_booking_mirror","complete_manifest_verified":False,"business_date":"2026-12-28",
+              "fetched_at":NOW.isoformat(),"rows":rows}
+    result = overview_projection(now=NOW, mirror=mirror)["rooms"]
+    assert result["reported_in_house"]["value"] == 5
+    assert result["reported_in_house"]["state"] == "reported"
+    assert result["occupied"]["value"] is None
+    assert "BOOK-" not in str(result) and "PRIVATE" not in str(result)
+    # Accounting list also includes checked-in records due to leave today,
+    # and a checked-in arrival counts once, never in two cohorts.
+    checkout = {"schedule":"checkout","accounting_status":"checked_in","accounting_booking_ref":"BOOK-10"}
+    result = overview_projection(now=NOW,mirror={**mirror,"rows":[*rows,checkout]})["rooms"]
+    assert result["reported_in_house"]["value"] == 6
+    duplicate = overview_projection(now=NOW,mirror={**mirror,"rows":[*rows,rows[0]]})["rooms"]
+    assert duplicate["reported_in_house"]["value"] is None
+    missing = overview_projection(now=NOW,mirror={**mirror,"rows":[rows[-1]]})["rooms"]
+    assert missing["reported_in_house"]["value"] is None
+    zero = overview_projection(now=NOW,mirror={**mirror,"rows":[rows[5],rows[6]]})["rooms"]
+    assert zero["reported_in_house"]["value"] is None
+
+
+def test_reported_booked_physical_subset_never_implies_available_or_occupied():
+    evidence=source("complete_verified_room_registry",catalog_verified_at=(NOW-timedelta(hours=1)).isoformat(),
+                    physical_room_count=3,room_names=["Fictional A","Fictional B","Fictional C"],
+                    booked_rooms={"coverage":"reported_booked_physical_subset","count":2,
+                                  "names":["Fictional B","Fictional C"],
+                                  "oldest_mirrored_at":(NOW-timedelta(hours=2)).isoformat(),
+                                  "guest_name":"PRIVATE"})
+    rooms=overview_projection(now=NOW,room_registry=evidence)["rooms"]
+    assert rooms["total"]["value"]==3
+    assert rooms["registry"]["booked"]["value"]==2
+    assert rooms["registry"]["booked"]["state"]=="reported"
+    assert rooms["registry"]["booked_names"]==["Fictional B","Fictional C"]
+    assert rooms["available"]["value"] is None and rooms["occupied"]["value"] is None
+    assert "PRIVATE" not in str(rooms)
+    for update in ({"count":4},{"count":0},{"names":["Fictional B","Private guest"]},
+                   {"names":["Fictional B","Fictional B"]},
+                   {"oldest_mirrored_at":(NOW-timedelta(hours=24)).isoformat()}):
+        rooms=overview_projection(now=NOW,room_registry={**evidence,"booked_rooms":{**evidence["booked_rooms"],**update}})["rooms"]
+        assert rooms["registry"]["booked"]["value"] is None
+        assert rooms["registry"]["booked_names"] is None
