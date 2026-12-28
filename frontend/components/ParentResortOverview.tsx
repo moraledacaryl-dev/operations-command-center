@@ -8,7 +8,7 @@ const unavailable: Metric = {state:'unavailable',value:null,observed_at:null};
 export type ParentOverview = {
   business_date: string;
   sections?: {pool:boolean;chiller:boolean;ice_cream:boolean};
-  rooms: { total: Metric; registry?: {mapped: Metric; complete:boolean; names:string[] | null; catalog_verified_at:string | null} | null; occupied: Metric; arrivals: Metric; departures: Metric; reported_in_house?: Metric; reported_arrivals: Metric; reported_departures: Metric };
+  rooms: { total: Metric; registry?: {mapped: Metric; complete:boolean; names:string[] | null; catalog_verified_at:string | null; booked?:Metric; booked_names?:string[] | null} | null; available?:Metric; occupied: Metric; arrivals: Metric; departures: Metric; reported_in_house?: Metric; reported_arrivals: Metric; reported_departures: Metric };
   pool: { admissions: Metric; chargeable?: Metric; unclassified?: Metric; security_categories?: SecurityCategories | null; window_coverage?: {submitted: number; expected: number; complete: boolean; last_submitted_at: string} | null; payments: Record<'cash' | 'gcash' | 'bank' | 'other', Payment>; pending: Metric };
   chiller: { sales: Metric; pending: Metric };
   ice_cream: { sales: Metric; pending: Metric };
@@ -66,8 +66,9 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
       {preview && <div className="pro-preview">Preview · Fictional figures only</div>}
       <div className="pro-grid" data-room-only={roomOnly}>
         <section className="pro-card" aria-label="Rooms and guests">
-          <h2>Rooms</h2><div style={{marginBottom:10}}><NumberCard label="Reported in-house booking groups" metric={data.rooms.reported_in_house ?? unavailable}><span className="pro-note">Linked bookings: confirmed arrivals/overnights and checked-in records. Not actual room occupancy.</span></NumberCard></div><div className="pro-room-grid">
+          <h2>Rooms</h2><div style={{marginBottom:10}}><NumberCard label="Reported booked rooms" metric={data.rooms.registry?.booked ?? unavailable}><span className="pro-note">Known scheduled physical rooms; not confirmed arrivals or the full booking total.</span>{data.rooms.registry?.booked_names && <ul aria-label="Reported booked room names" className="pro-room-names">{data.rooms.registry.booked_names.map(name => <li key={name}>{name}</li>)}</ul>}</NumberCard></div><div style={{marginBottom:10}}><NumberCard label="Reported in-house booking groups" metric={data.rooms.reported_in_house ?? unavailable}><span className="pro-note">Linked bookings: confirmed arrivals/overnights and checked-in records. Not actual room occupancy.</span></NumberCard></div><div className="pro-room-grid">
             <NumberCard label={data.rooms.registry && !data.rooms.registry.complete ? "Verified mapped rooms" : "Total rooms"} metric={data.rooms.registry && !data.rooms.registry.complete ? data.rooms.registry.mapped : data.rooms.total} />
+            <NumberCard label="Available rooms" metric={data.rooms.available ?? unavailable} />
             <NumberCard label="Occupied rooms" metric={data.rooms.occupied} />
             <NumberCard label="Confirmed arrivals" metric={data.rooms.arrivals}><span className="pro-note">Reported: {display(data.rooms.reported_arrivals)} <Status metric={data.rooms.reported_arrivals} /></span></NumberCard>
             <NumberCard label="Confirmed departures" metric={data.rooms.departures}><span className="pro-note">Reported: {display(data.rooms.reported_departures)} <Status metric={data.rooms.reported_departures} /></span></NumberCard>
