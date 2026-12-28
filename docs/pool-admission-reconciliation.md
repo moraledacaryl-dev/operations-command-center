@@ -1,8 +1,8 @@
 # Pool admissions: independent counts and payment reconciliation
 
-Status: source-only pilot foundation. Nothing is routed, mounted, deployed, or
-enabled. Do not display a live reconciliation until the source and role gates
-below are independently verified. The module never creates sales, cash
+Status: source-only pilot with an isolated, default-off route, append-only
+persistence and standalone staff/owner UI. Nothing is deployed or enabled. Do not display a live reconciliation until the source and role gates
+below are independently verified. The pilot never creates sales, cash
 movements, financial journals, refunds, or stock changes.
 
 ## Staff path
@@ -95,40 +95,52 @@ The source adapter must:
    The owner must check a suspected cash variance against actual receipt and
    drawer evidence independently.
 
-## Persistence and authorization before exposing UI
+## Pilot persistence, authorization and remaining gates
 
-The pure domain contract in `backend/app/services/pool_admissions.py` is not a
-database, endpoint or authentication mechanism. Add dedicated ledger and event
-tables in a separate migration with unique (window key, side, revision), global
-request UUID and immutable named actor+role+staff identity, timestamp, original
-payload and append-only correction reason. Persist each new event in one database
-transaction with compare-and-swap on expected revision and unique request UUID;
-on exact retry return the existing result. Reject reused UUIDs across another
-actor, period, role or payload, stale revision and after-window taps. Do not
-persist totals by mutating old rows. Concurrency must be tested on PostgreSQL
-and SQLite independently. Never rely only on browser state.
+The pilot persists a shared immutable-window row and per-side append-only event
+rows in migration `0025_pool_admission_counts`. Both independent revisions are
+compared atomically before insert; each event has an immutable named actor, role,
+Staff identity, timestamp, request UUID and correction reason. A unique global
+request UUID and (window, side, revision) prevent duplicate events. A stale
+request may retry with the original UUID to recover a confirmed event, not create
+a new one. Stored financial evidence is not accepted from the browser. The API is
+only at `/api/pool-admissions`; the standalone page is `/pool-admissions`. No
+dashboard shortcut has been added to avoid overlapping source changes; role
+verification and owner-approved production rollout precede links/activation.
+The currently unapproved payment adapter returns unavailable, never zero.
+Independent PostgreSQL concurrency and browser acceptance are still required.
 
-Resolve the actor on every request from the existing authenticated Operations
-session, current canonical named identity and reviewed current role assignment;
-server derives side. Neither the caller's side, role, staff ID, shift ID, nor
-payment proof is authoritative input. Use a default-off flag and explicit
-owner-reviewed account binding; require current authenticated owner access for
-comparison and corrections, not merely manager visibility. Disallow a canonical
-Staff ID or local login from counting on both sides in the same window. Staff
-must not receive owner-adjustment history, opponent revisions or source payment
-data, and shared-PC stale account writes must be rejected. The server must also
-verify first-login password policy and current membership. Include consistent
-no-store, CSRF and session lifecycle handling.
+The actor is resolved on every request from the existing authenticated Operations
+session, current canonical reviewed role assignment and current department.
+Configuration is default deny: `POOL_ADMISSIONS_ENABLED=true` is required;
+`POOL_ADMISSION_RECEPTION_STAFF_LINKS_JSON` must match the existing verified
+Reception crosswalk, `POOL_ADMISSION_SECURITY_STAFF_LINKS_JSON` is a separate
+reviewed mapping, and `POOL_ADMISSION_OWNER_USER_IDS_JSON` is a bounded list of
+exact active named owner local IDs. Cross-role duplicate local or canonical
+IDs reject the scope. Current staff role and department must match, first-login
+password change must be complete, owner role and exact owner ID are both required
+for comparison and corrections, and a changed expected local account rejects the
+request. When the existing named Reception work sessions are enabled, each
+Reception count change requires the current named work session linked to the
+same canonical Staff ID; the event retains that session reference. Security
+does not acquire Reception drawer or payroll permissions. No staff response
+includes the counterpart count, payment evidence or owner adjustments. Existing
+private session and CSRF middleware protect all routes.
 
-Pool operating windows must be owner-reviewed and non-overlapping in Manila,
-including actual shift handover and midnight rules. Do not equate Reception
-work sessions, payroll attendance, pool admission windows or POS drawer sessions.
-The contract uses explicit start/end instants and a bounded post-window submit
-period; real operating times and allowed closing grace still need owner approval.
-No staff count can be fabricated for a missed period. Document actual Security
-and Reception handover procedure before adding this shortcut. Integrate the
-owner comparison with existing review workflow, without enabling existing
-financial flags or automatically treating a discrepancy as a disciplinary event.
+Pool operating windows are owner-reviewed recurring Manila times entered once in
+`POOL_ADMISSION_WINDOWS_JSON`: each row is [slug, "HH:MM", "HH:MM", submit grace
+minutes (5–240)]. Reject overlapping windows, missing config, or a changed stored
+window; overnight windows anchor the date at their own start. Staff may count only
+inside the running window, submit once at its close/grace, and owner corrections
+append to submitted history. Actual operating times still need approval. Historical
+review lists only recorded windows, not a retroactively invented schedule or
+unrecorded zero. Reception work sessions, payroll attendance, pool admission
+windows and POS drawer sessions remain distinct. The owner confirmed Pool Money is
+a physical separate cash box and Reception handles those payment entries. Security
+records independent entrance observations, not cash or approvals. This does not
+prove which current Accounting
+account corresponds to it. No amount or estimated shortage is calculated before
+the receipt and account mapping gates are met.
 
 ## Fictional acceptance
 
@@ -151,3 +163,11 @@ mobile/desktop scaling, exact service windows and native transaction link, and
 actual named role checks in the protected rollout. Neither this source candidate
 nor its tests establish current admission mapping, source completeness, or
 production readiness.
+
+The pilot HTTP tests use the existing fictional Reception fixture and exercise the
+real API path with cookie sign-in, named scopes, count submission, owner correction,
+idempotency, stale revisions, reassigned identities, work-session evidence, and
+invalid schedules. The standalone page uses the current account ID before each
+write and hides data on an account switch; retries preserve the exact UUID.
+Successful deployment of the draft is not authorised. The user requested the
+feature, not an activation bypass.
