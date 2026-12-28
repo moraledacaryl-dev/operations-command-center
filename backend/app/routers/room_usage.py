@@ -1,6 +1,7 @@
 """Named worker confirmation, with legacy draft support, independent of cleaning."""
 import json
 import os
+from uuid import UUID
 from typing import Annotated, Literal
 from decimal import Decimal
 import httpx
@@ -51,6 +52,28 @@ def upstream(path,payload=None):
         return response.json()
     except (httpx.HTTPError, ValueError):
         raise HTTPException(503,"Room supplies are unavailable. Retry the same record; never enter it twice.")
+
+def finish_issue(db, record, payload):
+    """Keep the committed Posting request retryable until Inventory returns a stock document."""
+    receipt = upstream("issue", payload)
+    reference = receipt.get("record_id") if isinstance(receipt, dict) else None
+    try:
+        document = UUID(reference) if isinstance(reference, str) else None
+    except ValueError:
+        document = None
+    if (not document or document.version != 4 or str(document) != reference
+            or receipt.get("status") != "recorded"):
+        raise HTTPException(503, "Inventory receipt unavailable. Retry the same report.")
+
+    for model in (models.RoomUsageDraft, models.RoomUsageRevision):
+        linked = db.query(model).filter_by(inventory_record_id=reference).first()
+        if linked is not None and linked is not record:
+            raise HTTPException(409, "Inventory receipt already linked. Ask a manager to check this report.")
+    record.inventory_record_id = reference
+    record.status = "Posted"
+    db.commit()
+    return view(record)
+
 
 def view(draft):
     if not draft:
@@ -112,11 +135,7 @@ def approve(turnover_id:int,user=Depends(require_user),db:Session=Depends(get_db
              "approved_by_id":d.approved_by_id,"approved_by_name":d.approved_by_name,"approved_by_role":d.approved_by_role,
              "configuration_revision":d.configuration_revision,
              "lines":json.loads(d.lines_json)}
-    result=upstream("issue",payload)
-    if result.get("status")!="recorded" or not isinstance(result.get("record_id"),str):
-        raise HTTPException(503,"Inventory receipt unavailable; retry the same approval")
-    d.status="Posted";d.inventory_record_id=result["record_id"];db.commit()
-    return view(d)
+    return finish_issue(db, d, payload)
 
 @router.post("/turnovers/{turnover_id}/supplies/supplement")
 def supplement(turnover_id:int,p:Supplement,user=Depends(require_user),db:Session=Depends(get_db)):
@@ -151,9 +170,7 @@ def approve_supplement(turnover_id:int,revision:int,user=Depends(require_user),d
         if r.configuration_revision!=upstream("catalog")["configuration_revision"]:raise HTTPException(409,"Calibration changed; owner must reconcile supplement before posting")
         r.status="Posting";r.approved_by_id=user.id;r.approved_by_name=user.name;r.approved_by_role=user.role;db.commit()
     payload={"turnover_id":t.id,"room_id":t.room_area_id,"service_date":t.service_date,"cycle":t.cycle,"operations_user_id":r.submitted_by_id,"operations_user_name":r.submitted_by_name,"approved_by_id":r.approved_by_id,"approved_by_name":r.approved_by_name,"approved_by_role":r.approved_by_role,"configuration_revision":r.configuration_revision,"usage_revision":r.revision,"original_record_id":original.inventory_record_id,"mode":r.mode,"reason":r.reason,"lines":json.loads(r.lines_json)}
-    result=upstream("issue",payload)
-    if result.get("status")!="recorded" or not isinstance(result.get("record_id"),str):raise HTTPException(503,"Inventory receipt unavailable; retry same approval")
-    r.status="Posted";r.inventory_record_id=result["record_id"];db.commit();return view(r)
+    return finish_issue(db, r, payload)
 
 class ConfirmLine(Line):
     unit: Annotated[str, StringConstraints(min_length=1, max_length=80)]
@@ -230,10 +247,4 @@ def confirm(turnover_id:int, p:Confirmation, user=Depends(require_user), db:Sess
     if not initial:
         payload.update(mode="additional",original_record_id=original.inventory_record_id,
                        usage_revision=p.revision,reason=record.reason)
-    result=upstream("issue",payload)
-    if result.get("status")!="recorded" or not result.get("record_id"):
-        raise HTTPException(503,"Retry this report to check the Inventory receipt.")
-    record.inventory_record_id=result["record_id"]
-    record.status="Posted"
-    db.commit()
-    return view(record)
+    return finish_issue(db, record, payload)

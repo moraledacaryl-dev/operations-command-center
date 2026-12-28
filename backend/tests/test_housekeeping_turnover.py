@@ -294,6 +294,23 @@ def test_inactive_rooms_are_hidden_from_active_lists_but_retained(state):
     board = list_turnovers(service_date='2026-11-04', user=people['cleaner'], db=db)
     assert {r['room_name'] for r in board['rooms']} == names
 
+def stock_id(revision=1):
+    return f"12345678-1234-4567-8901-{revision:012d}"
+
+
+@pytest.mark.parametrize("receipt", [None, [], {"status":"pending","record_id":stock_id()},
+    *({"status":"recorded","record_id":ref} for ref in ("", " ", "bad-id", 1, True, "0"*36, stock_id()+" "))])
+def test_invalid_inventory_receipt_keeps_usage_retryable(state, monkeypatch, receipt):
+    from app.routers import room_usage as u
+    db, _, _ = state
+    record = models.RoomUsageDraft(status="Posting")
+    monkeypatch.setattr(u, "upstream", lambda *args: receipt)
+    with pytest.raises(HTTPException) as error:
+        u.finish_issue(db, record, {})
+    assert error.value.status_code == 503
+    assert record.status == "Posting" and record.inventory_record_id is None
+
+
 def test_room_supplies_draft_requires_lead_and_preserves_room_status(state, monkeypatch):
     from app.routers import room_usage as u
     db,p,room=state
@@ -302,7 +319,7 @@ def test_room_supplies_draft_requires_lead_and_preserves_room_status(state, monk
         if path=="catalog":return {"configuration_revision":1,"location":"Housekeeping","items":[{"id":"soap","name":"Soap","unit":"PC"}]}
         calls.append(payload)
         if len(calls)==1:raise HTTPException(503,"Lost confirmation")
-        return {"status":"recorded","record_id":"synthetic-id"}
+        return {"status":"recorded","record_id":stock_id(payload.get("usage_revision",1))}
     monkeypatch.setattr(u,"upstream",remote)
     turn_id=plan_turnover(PlanRequest(room_area_id=room.id,service_date="2026-11-05"),user=p["front"],db=db)["id"]
     confirm_vacated(turn_id,user=p["front"],db=db)
@@ -330,7 +347,7 @@ def test_room_supplies_draft_requires_lead_and_preserves_room_status(state, monk
     assert u.approve_supplement(turn_id,2,user=p["lead"],db=db)["status"]=="Posted"
     assert u.supplement(turn_id,extra,user=p["cleaner"],db=db)["status"]=="Posted"
     assert len(calls)==3
-    assert calls[-1]["original_record_id"]=="synthetic-id" and calls[-1]["mode"]=="additional"
+    assert calls[-1]["original_record_id"]==stock_id() and calls[-1]["mode"]=="additional"
     ret=u.Supplement(lines=[u.Line(item_id="soap",quantity=1)],mode="return",reason="Unused returned",expected_previous_revision=2)
     assert u.supplement(turn_id,ret,user=p["cleaner"],db=db)["revision"]==3
     with pytest.raises(HTTPException):u.approve_supplement(turn_id,3,user=p["lead"],db=db)
@@ -349,7 +366,7 @@ def test_named_actual_confirmation(state,monkeypatch):
         calls.append(payload)
         if len(calls)==1:
             raise HTTPException(503,"Receipt lost")
-        return dict(status="recorded",record_id="stock-test")
+        return dict(status="recorded",record_id=stock_id(1 if len(calls)==3 else payload.get("usage_revision",1)))
     monkeypatch.setattr(u,"upstream",remote)
     tid=plan_turnover(PlanRequest(room_area_id=room.id,service_date="2026-11-05"),user=p["front"],db=db)["id"]
     confirm_vacated(tid,user=p["front"],db=db)
@@ -376,7 +393,13 @@ def test_named_actual_confirmation(state,monkeypatch):
     assert u.confirm(tid,report(),worker,db)["status"]=="Posted"
     assert len(calls)==2 and calls[0]==calls[1]
     assert calls[0]["operations_user_id"]==worker.id==calls[0]["approved_by_id"]
+    # Inventory accidentally repeated the original reference on the supplement.
+    with pytest.raises(HTTPException) as conflict:
+        u.confirm(tid,report(rev=2),worker,db)
+    assert conflict.value.status_code==409
+    assert db.get(models.RoomUsageRevision,(tid,2)).status=="Posting"
     assert u.confirm(tid,report(rev=2),worker,db)["status"]=="Posted"
-    assert calls[-1]["original_record_id"]=="stock-test"
+    assert calls[-1]==calls[-2]
+    assert calls[-1]["original_record_id"]==stock_id()
     assert db.get(models.RoomTurnover,tid).status=="Cleaning"
 
