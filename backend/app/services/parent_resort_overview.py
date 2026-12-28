@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from .. import models
 
 PROPERTY = "253718"
+INTRADAY = "reported_pool_receipts"
 ZONE = ZoneInfo("Asia/Manila")
 MAX_AGE = timedelta(minutes=2)
 ROLE = "resort_viewer"
@@ -235,13 +236,18 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
     if now.tzinfo is None:
         raise ValueError("Timezone-aware current time required")
     pool_methods = {}
+    intraday = isinstance(pool_payment, dict) and pool_payment.get("coverage") == INTRADAY
+    coverage = INTRADAY if intraday else "complete_pool_receipt_evidence"
+    pending = _measure(pool_payment, "pending_receipt_count", coverage, now)
+    if intraday and pending["value"] is not None:
+        pending["state"] = "reported"
     # Submitted includes verified; the two columns are not additive.
     # Keep optional bank/other distinct; no inferred payment-method mapping.
     for method in ("cash", "gcash", "bank", "other"):
         submitted = _money(pool_payment, f"{method}_submitted_centavos",
-                           "complete_pool_receipt_evidence", now)
+                           coverage, now)
         verified = _money(pool_payment, f"{method}_verified_centavos",
-                          "complete_pool_receipt_evidence", now)
+                          coverage, now)
         if (verified["value"] is not None and (submitted["value"] is None
                 or verified["value"] > submitted["value"])):
             submitted, verified = _empty(), _empty()
@@ -251,15 +257,19 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
         ages = {}
         for age in ("adults", "kids"):
             provisional = (_measure(pool_payment, f"{method}_submitted_{age}",
-                                    "complete_pool_receipt_evidence", now)
+                                    coverage, now)
                            if submitted["value"] is not None else _empty())
             confirmed = (_measure(pool_payment, f"{method}_verified_{age}",
-                                  "complete_pool_receipt_evidence", now)
+                                  coverage, now)
                          if verified["value"] is not None else _empty())
             if (confirmed["value"] is not None and (provisional["value"] is None
                     or confirmed["value"] > provisional["value"])):
                 provisional, confirmed = _empty(), _empty()
             ages[f"submitted_{age}"], ages[f"verified_{age}"] = provisional, confirmed
+        if intraday:
+            for metric in (submitted, ages["submitted_adults"], ages["submitted_kids"]):
+                if metric["value"] is not None:
+                    metric["state"] = "reported"
         pool_methods[method] = {"submitted": submitted, "verified": verified, "admissions": ages}
     registry = _registry_projection(room_registry, now)
     total = registry["mapped"] if registry and registry["complete"] else _measure(room_units, "physical_room_count", "verified_physical_room_registry", now)
@@ -279,7 +289,7 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
         "pool": {
             **_security_projection(pool_count, now),
             "payments": pool_methods,
-            "pending": _measure(pool_payment, "pending_receipt_count", "complete_pool_receipt_evidence", now),
+            "pending": pending,
         },
         "chiller": {
             "sales": _money(chiller, "confirmed_sales_centavos", "complete_chiller_sales", now),

@@ -215,9 +215,10 @@ def _owner_view(db, actor, window, row, now):
     security = _ledger(db, window, domain.Side.SECURITY, row)
     reception = _ledger(db, window, domain.Side.RECEPTION, row)
     try:
+        from ..services.pool_receipts_bridge import fetch_snapshot, register_available
         result = domain.owner_review(security, reception, actor, None, now)
+        link_allowed = register_available(actor, window)
         if security.submitted and reception.submitted and result['independent']:
-            from ..services.pool_receipts_bridge import fetch_snapshot
             source = fetch_snapshot(actor, window, now)
             if source is not None:
                 result = domain.owner_review(security, reception, actor, source, utc_now())
@@ -229,6 +230,7 @@ def _owner_view(db, actor, window, row, now):
         _fail(409, "Pool count changed. Refresh review.")
     return {
         "window": window.key, "business_date": window.business_date.isoformat(), **result,
+        "register_link_allowed": link_allowed,
         "security_submitted": security.submitted, "reception_submitted": reception.submitted,
         "security_revision": security.revision, "reception_revision": reception.revision,
         "history": [{"side": item.side, "name": item.actor_name, "action": item.action,

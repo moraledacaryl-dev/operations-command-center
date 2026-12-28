@@ -76,3 +76,36 @@ for (const viewport of [{width:390,height:844},{width:1536,height:864}]) {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
   });
 }
+
+test('partial Pool reports stay distinct from independent verification and the certified register', async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem('cc_user', JSON.stringify({id:21,role:'resort_viewer'})));
+  const reported: Metric = {...number, state:'reported', value:1};
+  const payment = {
+    submitted:{...reported,value:45000}, verified:{...number,value:30000},
+    admissions:{submitted_adults:{...reported,value:3},submitted_kids:{...reported,value:0},
+      verified_adults:{...number,value:2},verified_kids:{...number,value:0}},
+  };
+  let closed = false;
+  await page.route('**/api/parent-resort-overview', route => route.fulfill({json:{
+    ...sample, pool:{...sample.pool, pending:closed ? {...number,value:0} : reported,
+      payments:closed ? {...sample.pool.payments,cash:{submitted:payment.submitted,verified:{...number,value:45000}}}
+        : {...sample.pool.payments,cash:payment}},
+  }}));
+  await page.goto('/resort-overview');
+  const pool = page.getByRole('region',{name:'Pool admissions and payments',exact:true});
+  await expect(pool.getByText('Receipts so far')).toBeVisible();
+  await expect(pool.getByRole('row',{name:/^Cash/})).toContainText('₱450.00');
+  await expect(pool.getByRole('row',{name:/^Cash/})).toContainText('₱300.00');
+  await expect(pool.getByRole('row',{name:/^GCash/})).not.toContainText('₱');
+  await expect(pool.getByText('Register reconciled')).toHaveCount(0);
+  for (const [width,height] of [[1920,1080],[1536,864],[820,1180],[390,844]]) {
+    await page.setViewportSize({width,height});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(await pool.locator('table').evaluate(t=>t.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+    await page.screenshot({path:'test-results/ui-audit/pool-reports-fictional-'+width+'.png',fullPage:true});
+  }
+  closed = true;
+  await page.reload();
+  await expect(pool.getByText('Register reconciled')).toBeVisible();
+  await expect(pool.getByText('Receipts so far')).toHaveCount(0);
+});
