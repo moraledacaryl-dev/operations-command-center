@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { api, Entity } from '@/lib/api';
+import { API_BASE, api, Entity } from '@/lib/api';
+import { getStoredUser } from '@/lib/session';
 import { Top } from '@/components/Top';
 import { Pill } from '@/components/Pill';
 import { Drawer } from '@/components/Drawer';
@@ -35,6 +36,7 @@ export default function UsersPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [confirmMembershipId, setConfirmMembershipId] = useState<number | null>(null);
+  const [parentOpens, setParentOpens] = useState<Record<number,string | null> | null>(null);
 
   const load = useCallback(async (cursor?: string | null, searchQuery = '') => {
     if (!cursor) setInitialLoading(true);
@@ -47,6 +49,25 @@ export default function UsersPage() {
   }, []);
 
   useEffect(() => { load().catch((err: any) => setError(err.message || 'Could not load users.')); }, [load]);
+  useEffect(() => {
+    let controller: AbortController | null = null;
+    const refresh = async () => {
+      controller?.abort();
+      setParentOpens(null);
+      if (getStoredUser()?.role !== 'owner' || document.hidden) return;
+      const request = new AbortController(); controller = request;
+      try {
+        const response = await fetch(API_BASE + '/parent-resort-overview/owner/viewers', {cache:'no-store',credentials:'same-origin',signal:request.signal});
+        if (!response.ok) return;
+        const result = await response.json();
+        if (!request.signal.aborted && Array.isArray(result.viewers)) setParentOpens(Object.fromEntries(result.viewers.map((viewer: {user_id:number,last_overview_opened_at:string|null}) => [viewer.user_id, viewer.last_overview_opened_at])));
+      } catch { /* Parent audit unavailable; never substitute staff login. */ }
+    };
+    void refresh();
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('storage',refresh);
+    return () => { controller?.abort(); document.removeEventListener('visibilitychange',refresh); window.removeEventListener('storage',refresh); };
+  }, []);
 
   async function searchDirectory(nextQuery: string) {
     const normalized = nextQuery.trim();
@@ -151,6 +172,7 @@ export default function UsersPage() {
         <div className="card-line">{!user.is_active ? <Pill value="Inactive" /> : null}{user.departments?.map((department: Entity) => <span className="muted" key={department.id}>{department.name}{department.is_primary ? " · primary" : ""}</span>)}</div>
         <span className="muted">{user.email}</span>
         <div className="card-line" style={{ marginTop: 8 }}><span className="muted">Last login: {localDate(user.last_login_at)}</span></div>
+        {user.role === "resort_viewer" && parentOpens && Object.prototype.hasOwnProperty.call(parentOpens,user.id) ? <div className="card-line"><span className="muted">Last overview opened: {localDate(parentOpens[user.id] || undefined)}</span></div> : null}
         {user.is_active && !user.last_login_at ? <p>Has not signed in yet</p> : user.is_active && user.must_change_password ? <p>Password change still needed</p> : null}
         <div className="toolbar" style={{ marginTop: 12, marginBottom: 0 }}>
           <button className="btn small secondary" onClick={() => open('access', user)}>Department access</button>

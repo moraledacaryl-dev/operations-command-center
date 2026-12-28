@@ -63,3 +63,25 @@ The Python projection and fixture component may be adapted after the source
 contracts from the independent pool receipt and pool count PRs are finalized.
 
 Optional parent receipt evidence amounts and explicitly typed adult/kid quantities may be projected per tender only with a complete independently certified source; verified quantities must be subsets of submitted quantities. Until then no payment counts or amounts are fabricated.
+
+
+## Room master and named parent activity follow-up
+
+A separately disabled same-host Accounting room registry source uses the existing
+protected 24h catalog proof and exact approved property. Old evidence can show
+only verified mapped physical rooms, not a complete total. Names are current
+active local Room master labels, never guest/booking/folio/occupancy data.
+Combined products are excluded. Complete total requires a newly protected
+complete source cardinality and all products certified; missing/out-of-date
+evidence remains unavailable. Separate source key and explicit activation are
+required; no provider requests or credentials at dashboard reads.
+
+People & Access already shows last successful account login. The owner-only
+parent viewer activity endpoint adds a separate last overview-opened timestamp
+from a minimal ActivityLog event for the exact approved named viewer only. An
+authorized initial/visible-return page request marks an opening; automatic
+minute polling and account-change refresh do not log. Duplicate opens within
+two minutes are throttled. No IP/device, screen, guest, financial or personal
+detail is recorded, and no access to other staff activity is expanded. The
+last-opened line is available only to the current owner; a missing event does
+not mean a missed shift or otherwise infer presence.

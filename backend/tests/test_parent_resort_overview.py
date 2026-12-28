@@ -105,3 +105,23 @@ def test_tender_age_quantities_only_from_exact_source_and_verified_subsets():
     assert result["cash"]["admissions"]["verified_kids"]["value"] is None
     assert result["gcash"]["admissions"]["submitted_adults"]["value"] is None
     assert result["gcash"]["admissions"]["submitted_kids"]["value"] is None
+
+
+def test_room_registry_is_exact_scoped_mapped_subset_or_complete_with_no_occupancy():
+    evidence = source("verified_mapped_room_subset", catalog_verified_at=(NOW-timedelta(hours=1)).isoformat(),
+                      physical_room_count=2, room_names=["Fictional room A","Fictional room B"],
+                      guest_name="PRIVATE GUEST", booking_ref="PRIVATE BOOKING")
+    result = overview_projection(now=NOW, room_registry=evidence)["rooms"]
+    assert result["registry"]["mapped"]["value"] == 2
+    assert result["registry"]["complete"] is False
+    assert result["registry"]["names"] == ["Fictional room A","Fictional room B"]
+    assert result["total"]["value"] is None and result["occupied"]["value"] is None
+    assert "PRIVATE" not in str(result)
+    complete = overview_projection(now=NOW, room_registry={**evidence,"coverage":"complete_verified_room_registry"})["rooms"]
+    assert complete["total"]["value"] == 2 and complete["occupied"]["value"] is None
+    stale = overview_projection(now=NOW, room_registry={**evidence,"catalog_verified_at":(NOW-timedelta(hours=24)).isoformat()})["rooms"]
+    assert stale["registry"]["mapped"]["state"] == "stale" and stale["registry"]["names"] is None
+    wrong = overview_projection(now=NOW, room_registry={**evidence,"property_id":"999"})["rooms"]
+    assert wrong["registry"] is None
+    duplicate = overview_projection(now=NOW, room_registry={**evidence,"room_names":["A","a"]})["rooms"]
+    assert duplicate["registry"] is None
