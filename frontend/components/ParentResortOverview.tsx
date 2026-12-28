@@ -5,7 +5,7 @@ type Payment = { submitted: Metric; verified: Metric };
 export type ParentOverview = {
   business_date: string;
   rooms: { total: Metric; occupied: Metric; arrivals: Metric; departures: Metric; reported_arrivals: Metric; reported_departures: Metric };
-  pool: { admissions: Metric; payments: Record<'cash' | 'gcash' | 'bank' | 'other', Payment>; pending: Metric };
+  pool: { admissions: Metric; chargeable?: Metric; unclassified?: Metric; window_coverage?: {submitted: number; expected: number; complete: boolean; last_submitted_at: string} | null; payments: Record<'cash' | 'gcash' | 'bank' | 'other', Payment>; pending: Metric };
   chiller: { sales: Metric; pending: Metric };
   ice_cream: { sales: Metric; pending: Metric };
 };
@@ -63,6 +63,13 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
         </section>
         <section className="pro-card" aria-label="Pool admissions and payments">
           <h2>Pool</h2><NumberCard label="Admissions counted by Security" metric={data.pool.admissions} />
+          {data.pool.window_coverage && <div className="pro-note">
+            <strong style={{fontSize:14}}>{data.pool.window_coverage.submitted} of {data.pool.window_coverage.expected} windows submitted</strong> · {data.pool.window_coverage.complete ? 'All configured windows received' : 'Partial day, not a full-day total'}
+            <div>Last submitted: {time.format(new Date(data.pool.window_coverage.last_submitted_at))}</div>
+            {data.pool.chargeable && <div>Chargeable entries: <strong style={{fontSize:16}}>{display(data.pool.chargeable)}</strong></div>}
+            {data.pool.unclassified && <div>Unclassified entries: <strong style={{fontSize:16}}>{display(data.pool.unclassified)}</strong></div>}
+            <div>Original submitted first entries only; excludes re-entry, visitors and unclassified entries.</div>
+          </div>}
           <table className="pro-payments"><thead><tr><th scope="col">Method</th><th scope="col">Submitted</th><th scope="col">Verified</th></tr></thead><tbody>
             <MoneyRow label="Cash" payment={data.pool.payments.cash} />
             <MoneyRow label="GCash" payment={data.pool.payments.gcash} />

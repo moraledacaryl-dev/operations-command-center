@@ -6,7 +6,7 @@ const number: Metric = {state: 'verified', value: 5, observed_at: '2026-12-28T09
 const sample: ParentOverview = {
   business_date: '2026-12-28',
   rooms: {total: missing, occupied: missing, arrivals: missing, departures: missing, reported_arrivals: number, reported_departures: missing},
-  pool: {admissions: number, pending: missing, payments: {cash:{submitted:missing,verified:missing}, gcash:{submitted:missing,verified:missing}, bank:{submitted:missing,verified:missing}, other:{submitted:missing,verified:missing}}},
+  pool: {admissions: {...number,state:'reported'}, chargeable: {...number,state:'reported'}, unclassified:{...number,value:1,state:'reported'}, window_coverage:{submitted:1,expected:2,complete:false,last_submitted_at:'2026-12-28T09:45:00+00:00'}, pending: missing, payments: {cash:{submitted:missing,verified:missing}, gcash:{submitted:missing,verified:missing}, bank:{submitted:missing,verified:missing}, other:{submitted:missing,verified:missing}}},
   chiller: {sales: missing, pending: missing}, ice_cream: {sales:missing,pending:missing},
 };
 
@@ -19,6 +19,8 @@ test('viewer direct page entry, no staff navigation, revocation clears old data'
   await page.goto('/resort-overview');
   await expect(page.getByRole('heading', {name:'Resort overview'})).toBeVisible();
   await expect(page.getByRole('heading', {name:'Pool', exact:true})).toBeVisible();
+  await expect(page.getByText('1 of 2 windows submitted')).toBeVisible();
+  await expect(page.getByText('Partial day, not a full-day total', {exact:false})).toBeVisible();
   await expect(page.getByRole('button', {name:'Sign out'})).toBeVisible();
   await expect(page.getByRole('link', {name:'Dashboard'})).toHaveCount(0);
   allowed = false;

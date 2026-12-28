@@ -16,10 +16,15 @@ passes are possible). No drill-down or edit controls.
   The existing Reception-specific allowlist must never be expanded to give
   parents the detailed mirror. Reuse a private server-side aggregate adapter
   using the same validated source; no new Beds24 credentials or writeback.
-- Operations #301 supplies independent Pool Security inputs after approval; its
-  data contract is not yet live. Reception cannot alter guard inputs, and
-  submitted counts cannot be substituted for independently recorded Security
-  counts.
+- Operations #301 supplies independent Security inputs. A separate disabled
+  adapter reads only the existing validated, immutable original Security ledger
+  and only submitted windows for the same Manila business date. It requires
+  PARENT_RESORT_OVERVIEW_POOL_COUNT_SOURCE_ENABLED, POOL_ADMISSIONS_ENABLED,
+  exact approved property 253718 and the already-reviewed window configuration.
+  It reports first entries (chargeable, included hotel guests, complimentary),
+  chargeable subset and unresolved categories; excludes re-entry and non-chargeable
+  visitors. Partial window coverage is marked explicitly; no unsubmitted count,
+  owner adjustments, staff identity, Reception count or money is read back to the viewer.
 - The existing POS station summary is active kitchen/drink ticket counts, not
   completed sales. Do not infer Chiller/Ice Cream sales or money from it.
 - Accounting cash/drawer summaries are balances, not verified daily pool
@@ -30,7 +35,7 @@ passes are possible). No drill-down or edit controls.
 
 ## Release gates (all activation held)
 
-The stacked isolation candidate adds the single page, an independent exact role and named-ID check, and the server endpoint behind the default-off grant. A separate exact-property room-source flag allows reusing the existing private mirror adapter without granting Reception or owner access. No account, grant, production flag, live source call or deployment was performed. Pool and sales sources remain unavailable pending independently verified contracts. Before making this available:
+The stacked isolation candidate adds the single page, an independent exact role and named-ID check, and the server endpoint behind the default-off grant. A separate exact-property room-source flag allows reusing the existing private mirror adapter without granting Reception or owner access. No account, grant, production flag, live source call or deployment was performed. Pool payment and sales sources remain unavailable pending independently verified contracts. The Security count source is separately disabled until approval and source/role certification. Before making this available:
 
 1. Certify the dedicated `resort_viewer` role with isolated per-account access,
    explicit owner-approved IDs and a default-off flag. The projection gate is

@@ -101,6 +101,40 @@ def _reported(source, schedule, now):
             "value": count or None, "observed_at": stamp.isoformat()}
 
 
+def _security_projection(source, now):
+    """Submitted window count can be reported without claiming a full day."""
+    fallback = {"admissions": _measure(source, "security_admissions", "complete_security_admissions", now),
+                "chargeable": _empty(), "unclassified": _empty(), "window_coverage": None}
+    if not isinstance(source, dict) or source.get("coverage") != "security_submitted_windows":
+        return fallback
+    observed = _stamp(source.get("observed_at"), now)
+    submitted_at = _stamp(source.get("last_submitted_at"), now)
+    submitted, expected = source.get("submitted_windows"), source.get("expected_windows")
+    if (not observed or not submitted_at or submitted_at > observed
+            or source.get("property_id") != PROPERTY
+            or source.get("business_date") != now.astimezone(ZONE).date().isoformat()
+            or type(submitted) is not int or type(expected) is not int
+            or not 1 <= submitted <= expected <= 8
+            or source.get("complete") is not (submitted == expected)):
+        return fallback
+    if now - observed > MAX_AGE or observed.astimezone(ZONE).date() != now.astimezone(ZONE).date():
+        fallback["admissions"] = _empty("stale", observed.isoformat())
+        return fallback
+    count = source.get("security_admissions")
+    chargeable = source.get("chargeable_admissions")
+    unknown = source.get("unclassified_entries")
+    if (any(type(value) is not int or not 0 <= value <= 100_000 for value in (count, chargeable, unknown))
+            or chargeable > count):
+        return fallback
+    def reported(value):
+        return {"state": "reported", "value": value, "observed_at": observed.isoformat()}
+    return {"admissions": reported(count), "chargeable": reported(chargeable),
+            "unclassified": reported(unknown),
+            "window_coverage": {"submitted": submitted, "expected": expected,
+                                "complete": submitted == expected,
+                                "last_submitted_at": submitted_at.isoformat()}}
+
+
 def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
                         pool_count=None, pool_payment=None, chiller=None, ice_cream=None):
     """Project approved source envelopes into an allowlisted, no-PII shape.
@@ -135,7 +169,7 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
             "reported_departures": _reported(mirror, "checkout", now),
         },
         "pool": {
-            "admissions": _measure(pool_count, "security_admissions", "complete_security_admissions", now),
+            **_security_projection(pool_count, now),
             "payments": pool_methods,
             "pending": _measure(pool_payment, "pending_receipt_count", "complete_pool_receipt_evidence", now),
         },
