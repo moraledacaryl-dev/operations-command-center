@@ -190,3 +190,115 @@ def test_unreviewed_owner_scope_and_bad_role_mapping_hold(pilot, monkeypatch):
     monkeypatch.setenv("POOL_ADMISSION_OWNER_USER_IDS_JSON", '["6"]')
     monkeypatch.setenv("POOL_ADMISSION_SECURITY_STAFF_LINKS_JSON", '{"5":"101"}')
     assert owner(client).status_code == 503
+
+
+@pytest.mark.parametrize("role", ["staff", "lead", "supervisor"])
+def test_reviewed_operational_roles_are_blind_counters(pilot, role):
+    client, session, now = pilot
+    with session() as db:
+        db.get(models.User, 5).role = role
+        db.get(models.User, 1).role = role
+        db.commit()
+
+    # Current authenticated named Security account, not a caller-chosen side.
+    login(client, 5)
+    shown = current(client, 5)
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["role"] == "security"
+    guard_event = payload(5, 0, delta=3)
+    assert write(client, guard_event).status_code == 200
+    assert write(client, guard_event).status_code == 200
+    assert current(client, 1).status_code == 409
+
+    # A Front Desk person with the same operational title sees only Reception.
+    login(client, 1)
+    shown = current(client, 1)
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["role"] == "reception"
+    assert shown.json()["windows"][0]["counts"]["chargeable_adult"] == 0
+    assert "payment" not in shown.text.lower() and "security" not in shown.text.lower()
+    desk_event = payload(1, 0, delta=2)
+    assert write(client, desk_event).status_code == 200
+    for fake_claim in ({"side": "security"}, {"role": "owner"}, {"actor_staff_id": "105"}):
+        assert write(client, {**payload(1, 1), **fake_claim}).status_code == 422
+    assert client.get(PATH + "/review", params={
+        "business_date": "2026-11-03", "expected_account_id": 1,
+    }).status_code == 403
+    assert client.post(f"{PATH}/review/{KEY}/security/corrections", headers={"Origin": ORIGIN},
+                       json={"expected_account_id": 1, "expected_revision": 1, "request_id": str(uuid4()),
+                             "category": "chargeable_adult", "delta": 1, "reason": "Fictional"}).status_code == 403
+    now[0] = CLOSE
+    assert write(client, payload(1, 1, "submit", None, 0)).status_code == 200
+    login(client, 5)
+    shown = current(client, 5)
+    assert shown.json()["windows"][0]["counts"]["chargeable_adult"] == 3
+    assert "payment" not in shown.text.lower() and "reception" not in shown.text.lower()
+    assert write(client, payload(5, 1, "submit", None, 0)).status_code == 200
+    assert client.get(PATH + "/review", params={
+        "business_date": "2026-11-03", "expected_account_id": 5,
+    }).status_code == 403
+    login(client, 6)
+    compared = owner(client).json()["windows"][0]
+    assert compared["independent"] and compared["both_submitted"]
+    assert compared["count_difference"]["chargeable_adult"] == 1
+    with session() as db:
+        events = db.query(PoolAdmissionEvent).order_by(PoolAdmissionEvent.id).all()
+        assert [(e.actor_user_id, e.actor_staff_id, e.side) for e in events] == [
+            (5, "105", "security"), (1, "101", "reception"),
+            (1, "101", "reception"), (5, "105", "security"),
+        ]
+
+
+@pytest.mark.parametrize("account", [1, 5])
+@pytest.mark.parametrize("role", ["admin", "manager", "owner"])
+def test_other_roles_do_not_inherit_pool_scope(pilot, account, role):
+    client, session, _ = pilot
+    with session() as db:
+        db.get(models.User, account).role = role
+        db.commit()
+    login(client, account)
+    assert current(client, account).status_code == 403
+    assert write(client, payload(account, 0)).status_code == 403
+    assert client.get(PATH + "/review", params={
+        "business_date": "2026-11-03", "expected_account_id": account,
+    }).status_code == 403
+
+
+@pytest.mark.parametrize("account", [1, 5])
+@pytest.mark.parametrize("role", ["lead", "supervisor"])
+def test_operational_titles_require_exact_scope_and_current_department(pilot, account, role, monkeypatch):
+    client, session, _ = pilot
+    with session() as db:
+        db.get(models.User, account).role = role
+        db.commit()
+    login(client, account)
+    assert current(client, account).status_code == 200
+
+    scope = "POOL_ADMISSION_RECEPTION_STAFF_LINKS_JSON" if account == 1 else "POOL_ADMISSION_SECURITY_STAFF_LINKS_JSON"
+    original = '{"1":"101","2":"102"}' if account == 1 else '{"5":"105","7":"107"}'
+    remaining = '{"2":"102"}' if account == 1 else '{"7":"107"}'
+    monkeypatch.setenv(scope, remaining)
+    assert current(client, account).status_code == 403
+    assert write(client, payload(account, 0)).status_code == 403
+    monkeypatch.setenv(scope, original)
+    if account == 1:
+        # A mismatched independently reviewed Reception canonical ID is denied.
+        monkeypatch.setenv("RECEPTION_STAFF_EMPLOYEE_LINKS_JSON", '{"1":"103","2":"102"}')
+        assert current(client, account).status_code == 403
+        monkeypatch.setenv("RECEPTION_STAFF_EMPLOYEE_LINKS_JSON", '{"1":"101","2":"102"}')
+    else:
+        # Security cannot use a canonical identity already reviewed for Front Desk,
+        # even if a duplicate account is placed in an apparently disjoint scope.
+        monkeypatch.setenv("RECEPTION_STAFF_EMPLOYEE_LINKS_JSON", '{"1":"101","2":"102","4":"105"}')
+        assert current(client, account).status_code == 403
+        monkeypatch.setenv("RECEPTION_STAFF_EMPLOYEE_LINKS_JSON", '{"1":"101","2":"102"}')
+
+    # Current department memberships are canonical; a legacy department_id is
+    # not enough when the membership record says Kitchen instead.
+    with session() as db:
+        db.add(models.UserDepartment(user_id=account, department_id=2, is_primary=True))
+        db.commit()
+    assert current(client, account).status_code == 403
+    assert write(client, payload(account, 0)).status_code == 403
+    with session() as db:
+        assert db.query(PoolAdmissionEvent).count() == 0
