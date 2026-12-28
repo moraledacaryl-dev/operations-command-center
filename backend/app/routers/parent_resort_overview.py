@@ -9,6 +9,7 @@ from ..clock import utc_now
 from ..database import get_db
 from ..services.parent_resort_overview import (PROPERTY, overview_projection, parent_viewer_is_isolated)
 from ..services.reception_booking_mirror_list import _read_booking_mirror
+from ..services.parent_pool_submissions import submitted_security_count
 from .api import require_user
 
 router = APIRouter(prefix="/api")
@@ -30,7 +31,8 @@ def parent_overview(user: models.User = Depends(require_user), db: Session = Dep
     if not parent_viewer_is_isolated(db, user):
         raise HTTPException(status_code=403, detail="Resort overview access is not enabled.")
     # No user identifiers, booking rows/refs, balances, raw payment details or
-    # payroll records cross this boundary. The pool and sales adapters remain
-    # intentionally absent until their exact independent coverage is certified.
+    # payroll records cross this boundary. Payment and sales adapters remain
+    # absent until exact independent coverage is certified.
     mirror = parent_room_mirror()
-    return overview_projection(now=utc_now(), mirror=mirror)
+    now = utc_now()
+    return overview_projection(now=now, mirror=mirror, pool_count=submitted_security_count(db, now))
