@@ -34,6 +34,13 @@ function Status({ metric, recorded = false }: { metric: Metric; recorded?: boole
 function NumberCard({ label, metric, currency = false, children }: { label: string; metric: Metric; currency?: boolean; children?: React.ReactNode }) {
   return <div className="pro-number"><span className="pro-label">{label}</span><strong>{display(metric, currency)}</strong><Status metric={metric} />{children}</div>;
 }
+/** Scheduled movement is the primary parent-facing figure. Actual confirmation remains separate. */
+function MovementCard({ label, scheduled, confirmed }: {label: string; scheduled: Metric; confirmed: Metric}) {
+  return <NumberCard label={label} metric={scheduled}>
+    <span className="pro-note">Scheduled in Accounting</span>
+    {confirmed.state !== 'unavailable' && <span className="pro-note">Confirmed: {display(confirmed)} <Status metric={confirmed} /></span>}
+  </NumberCard>;
+}
 function AgeBreakdown({ adults, kids }: { adults?: Metric; kids?: Metric }) {
   if (!adults || !kids || [adults.state, kids.state].every(state => state === 'unavailable')) return null;
   return <span className="pro-age">Adults {display(adults)} · Kids {display(kids)}</span>;
@@ -72,8 +79,8 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
             <NumberCard label="Available rooms" metric={data.rooms.available ?? unavailable} />
             <NumberCard label="Occupied rooms" metric={data.rooms.occupied}><span className="pro-note">Actual confirmed check-ins.</span></NumberCard>
             <NumberCard label="Reported in-house booking groups" metric={data.rooms.reported_in_house ?? unavailable}><span className="pro-note">Linked bookings, not physical room occupancy.</span></NumberCard>
-            <NumberCard label="Confirmed arrivals" metric={data.rooms.arrivals}><span className="pro-note">Reported: {display(data.rooms.reported_arrivals)} <Status metric={data.rooms.reported_arrivals} /></span></NumberCard>
-            <NumberCard label="Confirmed departures" metric={data.rooms.departures}><span className="pro-note">Reported: {display(data.rooms.reported_departures)} <Status metric={data.rooms.reported_departures} /></span></NumberCard>
+            <MovementCard label="Arrivals" scheduled={data.rooms.reported_arrivals} confirmed={data.rooms.arrivals} />
+            <MovementCard label="Departures" scheduled={data.rooms.reported_departures} confirmed={data.rooms.departures} />
           </div>{data.rooms.registry && <div className="pro-room-registry">
             {data.rooms.registry.names && <ul aria-label="Verified room names" className="pro-room-names">{data.rooms.registry.names.map(name => <li key={name}>{name}</li>)}</ul>}
             <p className="pro-note">{data.rooms.registry.complete ? "Verified physical room master. Combined listings excluded." : "Verified mapped subset only; not the complete room total."} Room names do not indicate occupancy.</p>
