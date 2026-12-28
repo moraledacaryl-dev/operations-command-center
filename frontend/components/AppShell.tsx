@@ -126,6 +126,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isLogin = path === '/login' || path === '/change-password';
   const shortcutAccount = isLogin || isReception || path === APPS_RETURN || user?.must_change_password ? undefined : user?.id;
   const {links: appLinks} = useAppShortcuts(shortcutAccount, true);
+  // The Apps page loads its own links. Keep its breadcrumb and active item
+  // while the server checks the session, without a second request.
+  const showApps = appSwitcherEnabled && (path === APPS_RETURN || Boolean(appLinks?.length));
   const trainingMode = process.env.NEXT_PUBLIC_TRAINING_MODE === 'true';
   // Preserve the exact existing visibility grants; Dashboard does not grant Reception access.
   const canOpenReceptionNav = canSeeAllDepartments || user?.departments?.some((department: Entity) => department.name === 'Front Desk');
@@ -138,7 +141,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Today is a distinct existing summary for department staff. Owners' Dashboard
   // already opens the same '/' page, so do not create two links to one route.
   const todayNavigation: NavItem[] = !trainingMode && dashboardHref !== '/' ? [homeItems[0]] : [];
-  const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), dashboardItem, ...todayNavigation, homeItems[1], ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2), ...(appLinks?.length ? [{ href: APPS_RETURN, label: 'Apps', icon: 'external' as const }] : [])];
+  const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), dashboardItem, ...todayNavigation, homeItems[1], ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2), ...(showApps ? [{ href: APPS_RETURN, label: 'Apps', icon: 'external' as const }] : [])];
   const isKnownRoute = ['/', '/reception', '/owner-notices', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/stock-requests', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : []), ...(appSwitcherEnabled ? [APPS_RETURN] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
 
   useEffect(() => {

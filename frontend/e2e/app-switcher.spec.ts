@@ -55,6 +55,8 @@ test('direct switcher link shows approved destinations and session expiry preser
   await expect(page).toHaveURL(/\/login\?next=%2Fapps$/);
   await signIn(page);
   await expect(page).toHaveURL(/\/apps$/);
+  await expect(page.locator('.ops-breadcrumb strong')).toHaveText('Apps');
+  await expect(page.getByRole('link', {name:'Apps',exact:true})).toHaveAttribute('aria-current','page');
   await expect(page.getByRole('link', { name: 'Kitchen tickets' })).toHaveAttribute('href', links[1].href);
   await expect(page.getByRole('link', { name: 'Café tickets' })).toHaveAttribute('href', links[2].href);
   await expect(page.getByRole('link', { name: 'Cashier' })).toHaveAttribute('href', links[3].href);
