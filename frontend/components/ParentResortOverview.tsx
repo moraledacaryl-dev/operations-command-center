@@ -7,7 +7,8 @@ type SecurityCategories = Record<'adults' | 'kids' | 'other_chargeable' | 'inclu
 const unavailable: Metric = {state:'unavailable',value:null,observed_at:null};
 export type ParentOverview = {
   business_date: string;
-  rooms: { total: Metric; registry?: {mapped: Metric; complete:boolean; names:string[] | null; catalog_verified_at:string | null} | null; occupied: Metric; arrivals: Metric; departures: Metric; reported_arrivals: Metric; reported_departures: Metric };
+  sections?: {pool:boolean;chiller:boolean;ice_cream:boolean};
+  rooms: { total: Metric; registry?: {mapped: Metric; complete:boolean; names:string[] | null; catalog_verified_at:string | null} | null; occupied: Metric; arrivals: Metric; departures: Metric; reported_in_house?: Metric; reported_arrivals: Metric; reported_departures: Metric };
   pool: { admissions: Metric; chargeable?: Metric; unclassified?: Metric; security_categories?: SecurityCategories | null; window_coverage?: {submitted: number; expected: number; complete: boolean; last_submitted_at: string} | null; payments: Record<'cash' | 'gcash' | 'bank' | 'other', Payment>; pending: Metric };
   chiller: { sales: Metric; pending: Metric };
   ice_cream: { sales: Metric; pending: Metric };
@@ -44,12 +45,16 @@ function showOptional(payment: Payment) { return payment.submitted.state !== 'un
 
 /** Presentation-only. Render only behind the dedicated viewer login and aggregate route. */
 export function ParentResortOverview({ data, preview = false }: { data: ParentOverview; preview?: boolean }) {
+  const showPool = data.sections?.pool !== false;
+  const showChiller = data.sections?.chiller !== false;
+  const showIceCream = data.sections?.ice_cream !== false;
+  const roomOnly = !showPool && !showChiller && !showIceCream;
   return <main className="pro-root">
     <style>{`
       .pro-root{--pro-ink:#153b31;--pro-muted:#4c685c;--pro-edge:#d9e6df;font-family:Inter,system-ui,sans-serif;color:var(--pro-ink);background:#f3f7f4;min-height:100vh;padding:clamp(16px,2vw,26px);box-sizing:border-box}
       .pro-root *{box-sizing:border-box}.pro-wrap{max-width:1320px;margin:auto}.pro-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
       .pro-logo{font-size:12px;font-weight:750;letter-spacing:.15em;text-transform:uppercase;color:#507164}.pro-root h1{font-family:Inter,system-ui,sans-serif;font-size:clamp(28px,3vw,42px);line-height:1.04;letter-spacing:-.04em;margin:8px 0 0;color:var(--pro-ink)}.pro-root h2{margin:0 0 18px;font-size:21px;letter-spacing:-.02em;color:var(--pro-ink)}
-      .pro-date{font-weight:650;background:#e2efe7;border-radius:12px;padding:12px 16px}.pro-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+      .pro-date{font-weight:650;background:#e2efe7;border-radius:12px;padding:12px 16px}.pro-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.pro-grid[data-room-only=true]{grid-template-columns:minmax(0,1fr);max-width:900px;margin-inline:auto}
       .pro-card{background:#fff;border:1px solid var(--pro-edge);border-radius:20px;padding:clamp(15px,1.5vw,20px);box-shadow:0 6px 24px #153b3108;min-width:0}.pro-room-grid,.pro-sales-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
       .pro-number{display:flex;flex-direction:column;background:#f5f8f6;border-radius:12px;padding:11px;gap:5px;min-width:0}.pro-label{font-size:14px;font-weight:650;color:var(--pro-muted)}.pro-root strong{font-size:clamp(19px,2.2vw,34px);font-variant-numeric:tabular-nums;line-height:1.1;overflow-wrap:anywhere}
       .pro-status{display:block;color:#586b61;font-size:12px;line-height:1.5;font-weight:500}.pro-status[data-state=verified]{color:#206047}.pro-status[data-state=reported]{color:#785916}.pro-status[data-state=stale]{color:#963c27}.pro-note{font-size:13px;line-height:1.5;color:var(--pro-muted);margin:13px 0 0}.pro-payments{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:14px;text-align:left}.pro-payments th,.pro-payments td{font-size:13px;color:var(--pro-muted);border-bottom:1px solid var(--pro-edge);padding:11px 5px;vertical-align:top;overflow-wrap:anywhere}.pro-payments td strong{font-size:clamp(15px,1.5vw,21px);color:var(--pro-ink)}.pro-payments th:first-child{width:25%}.pro-pending{margin-top:12px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:14px}.pro-pending strong{font-size:18px}
@@ -59,9 +64,9 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
     <div className="pro-wrap">
       <header className="pro-top"><div><div className="pro-logo">Hidden Oasis</div><h1>Resort overview</h1></div><div className="pro-date">{date.format(new Date(data.business_date + 'T12:00:00+08:00'))}</div></header>
       {preview && <div className="pro-preview">Preview · Fictional figures only</div>}
-      <div className="pro-grid">
+      <div className="pro-grid" data-room-only={roomOnly}>
         <section className="pro-card" aria-label="Rooms and guests">
-          <h2>Rooms</h2><div className="pro-room-grid">
+          <h2>Rooms</h2><div style={{marginBottom:10}}><NumberCard label="Reported in-house booking groups" metric={data.rooms.reported_in_house ?? unavailable}><span className="pro-note">Linked bookings: confirmed arrivals/overnights and checked-in records. Not actual room occupancy.</span></NumberCard></div><div className="pro-room-grid">
             <NumberCard label={data.rooms.registry && !data.rooms.registry.complete ? "Verified mapped rooms" : "Total rooms"} metric={data.rooms.registry && !data.rooms.registry.complete ? data.rooms.registry.mapped : data.rooms.total} />
             <NumberCard label="Occupied rooms" metric={data.rooms.occupied} />
             <NumberCard label="Confirmed arrivals" metric={data.rooms.arrivals}><span className="pro-note">Reported: {display(data.rooms.reported_arrivals)} <Status metric={data.rooms.reported_arrivals} /></span></NumberCard>
@@ -73,7 +78,7 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
           </div>}
           <p className="pro-note">Reported booking groups are not confirmed check-ins or departures.</p>
         </section>
-        <section className="pro-card" aria-label="Pool admissions and payments">
+        {showPool && <section className="pro-card" aria-label="Pool admissions and payments">
           <h2>Pool</h2><div className="pro-note" style={{marginTop:0,marginBottom:8}}>Security count · Adults and kids are chargeable categories, not payment proof</div>
           <div className="pro-security-grid">
             <NumberCard label="Adults" metric={data.pool.security_categories?.adults ?? unavailable} />
@@ -98,9 +103,9 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
           </tbody></table>
           <div className="pro-pending">Receipts pending review: <strong>{display(data.pool.pending)}</strong><Status metric={data.pool.pending} recorded /></div>
           <p className="pro-note">Verified is part of submitted. Do not add the columns. Discounts may change the amount per admission.</p>
-        </section>
-        <section className="pro-card" aria-label="Chiller sales"><h2>Chiller</h2><NumberCard label="Confirmed sales" metric={data.chiller.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.chiller.pending)}</strong><Status metric={data.chiller.pending} recorded /></div></section>
-        <section className="pro-card" aria-label="Ice cream sales"><h2>Ice cream</h2><NumberCard label="Confirmed sales" metric={data.ice_cream.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.ice_cream.pending)}</strong><Status metric={data.ice_cream.pending} recorded /></div></section>
+        </section>}
+        {showChiller && <section className="pro-card" aria-label="Chiller sales"><h2>Chiller</h2><NumberCard label="Confirmed sales" metric={data.chiller.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.chiller.pending)}</strong><Status metric={data.chiller.pending} recorded /></div></section>}
+        {showIceCream && <section className="pro-card" aria-label="Ice cream sales"><h2>Ice cream</h2><NumberCard label="Confirmed sales" metric={data.ice_cream.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.ice_cream.pending)}</strong><Status metric={data.ice_cream.pending} recorded /></div></section>}
       </div>
       <p className="pro-note">Read-only · Philippine time · A dash means the figure is not verified or unavailable.</p>
     </div>

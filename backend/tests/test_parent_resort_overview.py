@@ -125,3 +125,35 @@ def test_room_registry_is_exact_scoped_mapped_subset_or_complete_with_no_occupan
     assert wrong["registry"] is None
     duplicate = overview_projection(now=NOW, room_registry={**evidence,"room_names":["A","a"]})["rooms"]
     assert duplicate["registry"] is None
+
+
+def test_reported_in_house_uses_exact_linked_accounting_status_without_double_count():
+    rows = [
+        {"schedule":"arrival","accounting_status":"confirmed","accounting_booking_ref":"BOOK-1"},
+        {"schedule":"arrival","accounting_status":"checked_in","accounting_booking_ref":"BOOK-2"},
+        {"schedule":"arrival","accounting_status":"confirmed","accounting_booking_ref":"BOOK-3"},
+        {"schedule":"overnight","accounting_status":"confirmed","accounting_booking_ref":"BOOK-4"},
+        {"schedule":"overnight","accounting_status":"checked_in","accounting_booking_ref":"BOOK-5"},
+        {"schedule":"checkout","accounting_status":"confirmed","accounting_booking_ref":"BOOK-6"},
+        {"schedule":"checkout","accounting_status":"checked_out","accounting_booking_ref":"BOOK-7"},
+        {"schedule":"overnight","accounting_status":"checked_out","accounting_booking_ref":"BOOK-8"},
+        {"schedule":"arrival","accounting_booking_ref":"BOOK-9","guest_name":"PRIVATE"},
+    ]
+    mirror = {"coverage":"partial_booking_mirror","complete_manifest_verified":False,"business_date":"2026-12-28",
+              "fetched_at":NOW.isoformat(),"rows":rows}
+    result = overview_projection(now=NOW, mirror=mirror)["rooms"]
+    assert result["reported_in_house"]["value"] == 5
+    assert result["reported_in_house"]["state"] == "reported"
+    assert result["occupied"]["value"] is None
+    assert "BOOK-" not in str(result) and "PRIVATE" not in str(result)
+    # Accounting list also includes checked-in records due to leave today,
+    # and a checked-in arrival counts once, never in two cohorts.
+    checkout = {"schedule":"checkout","accounting_status":"checked_in","accounting_booking_ref":"BOOK-10"}
+    result = overview_projection(now=NOW,mirror={**mirror,"rows":[*rows,checkout]})["rooms"]
+    assert result["reported_in_house"]["value"] == 6
+    duplicate = overview_projection(now=NOW,mirror={**mirror,"rows":[*rows,rows[0]]})["rooms"]
+    assert duplicate["reported_in_house"]["value"] is None
+    missing = overview_projection(now=NOW,mirror={**mirror,"rows":[rows[-1]]})["rooms"]
+    assert missing["reported_in_house"]["value"] is None
+    zero = overview_projection(now=NOW,mirror={**mirror,"rows":[rows[5],rows[6]]})["rooms"]
+    assert zero["reported_in_house"]["value"] is None

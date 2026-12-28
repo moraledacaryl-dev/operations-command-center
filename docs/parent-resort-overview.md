@@ -85,3 +85,7 @@ two minutes are throttled. No IP/device, screen, guest, financial or personal
 detail is recorded, and no access to other staff activity is expanded. The
 last-opened line is available only to the current owner; a missing event does
 not mean a missed shift or otherwise infer presence.
+
+Initial presentation is room-only when none of the other parent source switches are opted in. The server supplies presentation booleans; an enabled but stale/unavailable Pool, Chiller or Ice Cream card remains visible with honest unavailable status. Payment/sales source switches reserve the exact future integration intent; they do not activate any source or invent data. Existing source permissions remain independent.
+
+The first room metric is reported in-house booking groups from the existing linked Accounting mirror. It follows Accounting's guest-movement list predicate within this partial date-bounded mirror: checked-in records or confirmed today's arrival/overnight records. Local canonical booking reference is used only internally for uniqueness; duplicated references are held and missing status/reference cannot contribute. This is not the Accounting checked-in summary, a complete property manifest, or actual occupancy. No reference, individual status or guest data reaches the browser.

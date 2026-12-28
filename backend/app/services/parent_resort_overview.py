@@ -106,6 +106,42 @@ def _reported(source, schedule, now):
             "value": count or None, "observed_at": stamp.isoformat()}
 
 
+
+def _reported_in_house(source, now):
+    """Known linked mirror cohort using Accounting's guest-movement list rule.
+
+    This is not Accounting's checked-in summary or actual physical occupancy.
+    The mirror is date-bounded/partial, so only explicitly verified eligible
+    booking groups can contribute; absent status and zero are not completeness.
+    """
+    if (not isinstance(source, dict) or source.get("coverage") != "partial_booking_mirror"
+            or source.get("complete_manifest_verified") is not False
+            or source.get("business_date") != now.astimezone(ZONE).date().isoformat()):
+        return _empty()
+    stamp = _stamp(source.get("fetched_at"), now)
+    if stamp is None:
+        return _empty()
+    if now - stamp > MAX_AGE or stamp.astimezone(ZONE).date() != now.astimezone(ZONE).date():
+        return _empty("stale", stamp.isoformat())
+    rows = source.get("rows")
+    if not isinstance(rows, list) or len(rows) > 100 or any(
+            not isinstance(row, dict) or row.get("schedule") not in {"arrival", "checkout", "overnight"}
+            for row in rows):
+        return _empty()
+    seen, count = set(), 0
+    for row in rows:
+        ref, status = row.get("accounting_booking_ref"), row.get("accounting_status")
+        if not isinstance(ref, str) or not re.fullmatch(r"BOOK-[1-9][0-9]{0,15}", ref):
+            continue  # no verified local group identity
+        if ref in seen:
+            return _empty()  # ambiguous duplicate source identity
+        seen.add(ref)
+        if status == "checked_in" or (status == "confirmed" and row["schedule"] in {"arrival", "overnight"}):
+            count += 1
+    return {"state": "reported" if count else "unavailable",
+            "value": count or None, "observed_at": stamp.isoformat()}
+
+
 def _security_projection(source, now):
     """Submitted window count can be reported without claiming a full day."""
     fallback = {"admissions": _measure(source, "security_admissions", "complete_security_admissions", now),
@@ -222,6 +258,7 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
             "occupied": _measure(actual_rooms, "occupied_room_count", "verified_actual_room_state", now),
             "arrivals": _measure(actual_rooms, "confirmed_arrivals", "verified_actual_room_state", now),
             "departures": _measure(actual_rooms, "confirmed_departures", "verified_actual_room_state", now),
+            "reported_in_house": _reported_in_house(mirror, now),
             "reported_arrivals": _reported(mirror, "arrival", now),
             "reported_departures": _reported(mirror, "checkout", now),
         },
