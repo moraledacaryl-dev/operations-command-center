@@ -1,0 +1,57 @@
+# Parents' Resort overview (source-only draft)
+
+One screen for Caryl's parents: rooms, independent Security pool admissions,
+Reception's actual submitted vs independently verified pool receipts (Cash,
+GCash, Bank and Other kept separate), Chiller and Ice Cream confirmed sales.
+Pending receipt/record counts and data times are explicit. Verified is a subset
+of submitted; these are never added. No rate × admission estimates (discounted
+passes are possible). No drill-down or edit controls.
+
+## Existing source audit
+
+- Accounting's current property 253718 booking mirror reports only the linked
+  rows, explicitly partial without a complete manifest. It cannot establish
+  physical-room inventory, confirmed occupancy or complete departure counts.
+  Treat returned scheduled arrivals/departures as **reported booking groups**.
+  The existing Reception-specific allowlist must never be expanded to give
+  parents the detailed mirror. Reuse a private server-side aggregate adapter
+  using the same validated source; no new Beds24 credentials or writeback.
+- Operations #301 supplies independent Pool Security inputs after approval; its
+  data contract is not yet live. Reception cannot alter guard inputs, and
+  submitted counts cannot be substituted for independently recorded Security
+  counts.
+- The existing POS station summary is active kitchen/drink ticket counts, not
+  completed sales. Do not infer Chiller/Ice Cream sales or money from it.
+- Accounting cash/drawer summaries are balances, not verified daily pool
+  receipts. Use the separate pending/confirmed receipt evidence port after
+  classification/custody verification, with source coverage and exact category
+  identifiers. Never expose individual transaction or payment recipient details.
+  Pool Money is an independent physical box; do not map generic Pool Café.
+
+## Release gates (all activation held)
+
+The stacked isolation candidate adds the single page, an independent exact role and named-ID check, and the server endpoint behind the default-off grant. A separate exact-property room-source flag allows reusing the existing private mirror adapter without granting Reception or owner access. No account, grant, production flag, live source call or deployment was performed. Pool and sales sources remain unavailable pending independently verified contracts. Before making this available:
+
+1. Certify the dedicated `resort_viewer` role with isolated per-account access,
+   explicit owner-approved IDs and a default-off flag. The projection gate is
+   not a replacement for comprehensive server/API authorization. Deny all
+   other private read and write routes for this role (except exact narrowly
+   required auth, password and sign-out endpoints); no staff or owner
+   permission borrowing. Apply password-change and session freshness rules.
+2. Verify the single page outside the normal employee navigation (no extra
+   app links); direct-login return restricted to the exact page. Serve
+   authenticated aggregate data with private/no-store and reload/clear on
+   session changes, sign out, permission revocation, page restore, stale/day
+   change. No cached financial data on a shared device.
+3. Certify separate aggregate sources and explicit coverage for each field,
+   with server-only credentials and exact property, business date, scope and
+   classification. Missing/stale/partial information is not zero. Only verified
+   zero from covered sources is zero. Send only the allowlisted response.
+4. Verify with fictional browser fixtures on desktop and tablet, accessibility,
+   permission bypass, account switch, last sync, missing/partial/stale/zero,
+   payment method separation and pending/verified duplicate prevention.
+5. Get owner approval for named parent identities, exact data scope, protected
+   deployment and activation. No credentials/accounts are created by this PR.
+
+The Python projection and fixture component may be adapted after the source
+contracts from the independent pool receipt and pool count PRs are finalized.

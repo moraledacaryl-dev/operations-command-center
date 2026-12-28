@@ -13,6 +13,7 @@ from starlette.responses import JSONResponse
 
 from . import models
 from .database import SessionLocal
+from .services.parent_resort_overview import ROLE as PARENT_ROLE
 
 
 SESSION_SECRET = os.getenv("SESSION_SECRET", "local-command-center-secret")
@@ -104,5 +105,20 @@ class AuthorizationFreshnessMiddleware:
             )
             await response(scope, receive, send)
             return
+
+        # Unknown/future viewer accounts must never inherit staff API access.
+        # Apply to every authenticated path, including attachment/download
+        # paths outside /api, not only the viewer page.
+        if current_role == PARENT_ROLE:
+            allowed = {
+                ("POST", "/api/auth/login"), ("GET", "/api/auth/me"),
+                ("POST", "/api/auth/change-password"), ("POST", "/api/auth/logout"),
+                ("GET", "/api/parent-resort-overview"),
+            }
+            if (scope.get("method", "").upper(), scope.get("path", "")) not in allowed:
+                response = JSONResponse(status_code=403, content={"detail": "Resort overview only."},
+                                        headers={"Cache-Control": "no-store"})
+                await response(scope, receive, send)
+                return
 
         await self.app(scope, receive, send)
