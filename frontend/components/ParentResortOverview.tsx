@@ -34,12 +34,37 @@ function Status({ metric, recorded = false }: { metric: Metric; recorded?: boole
 function NumberCard({ label, metric, currency = false, children }: { label: string; metric: Metric; currency?: boolean; children?: React.ReactNode }) {
   return <div className="pro-number"><span className="pro-label">{label}</span><strong>{display(metric, currency)}</strong><Status metric={metric} />{children}</div>;
 }
-/** Scheduled movement is the primary parent-facing figure. Actual confirmation remains separate. */
-function MovementCard({ label, scheduled, confirmed }: {label: string; scheduled: Metric; confirmed: Metric}) {
-  return <NumberCard label={label} metric={scheduled}>
-    <span className="pro-note">Scheduled in Accounting</span>
-    {confirmed.state !== 'unavailable' && <span className="pro-note">Confirmed: {display(confirmed)} <Status metric={confirmed} /></span>}
-  </NumberCard>;
+/** The Accounting registry proves a positive, distinct physical-room subset, not
+ * an exhaustive availability census. Do not reconstruct absent rooms or use
+ * arrival/departure/occupancy counts as a substitute. */
+function BookedRooms({ data }: { data: ParentOverview }) {
+  const registry = data.rooms.registry;
+  const booked = registry?.booked;
+  const names = registry?.booked_names;
+  const syncedAt = booked?.observed_at ? new Date(booked.observed_at) : null;
+  const valid = booked && ['reported', 'verified'].includes(booked.state)
+    && typeof booked.value === 'number' && Number.isInteger(booked.value) && booked.value > 0
+    && Array.isArray(names) && names.length === booked.value && names.every(name => typeof name === 'string' && !!name.trim())
+    && new Set(names.map(name => name.toLocaleLowerCase('en-PH'))).size === names.length
+    && Array.isArray(registry?.names) && names.every(name => registry?.names?.includes(name))
+    && syncedAt && Number.isFinite(syncedAt.getTime());
+  const localDate = syncedAt && valid ? new Intl.DateTimeFormat('en-CA', {
+    timeZone:'Asia/Manila', year:'numeric', month:'2-digit', day:'2-digit',
+  }).formatToParts(syncedAt) : [];
+  const syncDay = ['year','month','day'].map(part => localDate.find(value => value.type === part)?.value).join('-');
+  const lastUpdate = valid && syncedAt
+    ? (syncDay === data.business_date ? '' : date.format(syncedAt) + ' · ') + time.format(syncedAt)
+    : null;
+  return <section className="pro-card" aria-label="Rooms">
+    <h2>Rooms</h2>
+    <div className="pro-number">
+      <span className="pro-label">Today&apos;s booked rooms</span>
+      <strong>{valid ? booked?.value?.toLocaleString('en-PH') : 'Unavailable'}</strong>
+      {valid && names && <ul aria-label="Booked room names" className="pro-room-names">{names.map(name => <li key={name}>{name}</li>)}</ul>}
+      <span className="pro-status">{lastUpdate ? 'Last updated ' + lastUpdate : 'Booking details unavailable.'}</span>
+      {valid && <span className="pro-note">Only synced reservations.</span>}
+    </div>
+  </section>;
 }
 function AgeBreakdown({ adults, kids }: { adults?: Metric; kids?: Metric }) {
   if (!adults || !kids || [adults.state, kids.state].every(state => state === 'unavailable')) return null;
@@ -72,22 +97,7 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
       <header className="pro-top"><div><div className="pro-logo">Hidden Oasis</div><h1>Resort overview</h1></div><div className="pro-date">{date.format(new Date(data.business_date + 'T12:00:00+08:00'))}</div></header>
       {preview && <div className="pro-preview">Preview · Fictional figures only</div>}
       <div className="pro-grid" data-room-only={roomOnly}>
-        <section className="pro-card" aria-label="Rooms and guests">
-          <h2>Rooms</h2><div className="pro-room-grid">
-            <NumberCard label="Total rooms" metric={data.rooms.total}>{data.rooms.registry && !data.rooms.registry.complete && <span className="pro-note">Verified mapped rooms: {display(data.rooms.registry.mapped)} <Status metric={data.rooms.registry.mapped} /></span>}</NumberCard>
-            <NumberCard label="Booked rooms" metric={data.rooms.registry?.booked ?? unavailable}><span className="pro-note">Reported booked rooms only; known scheduled physical rooms, not a full total.</span>{data.rooms.registry?.booked_names && <ul aria-label="Reported booked room names" className="pro-room-names">{data.rooms.registry.booked_names.map(name => <li key={name}>{name}</li>)}</ul>}</NumberCard>
-            <NumberCard label="Available rooms" metric={data.rooms.available ?? unavailable} />
-            <NumberCard label="Occupied rooms" metric={data.rooms.occupied}><span className="pro-note">Actual confirmed check-ins.</span></NumberCard>
-            <NumberCard label="Reported in-house booking groups" metric={data.rooms.reported_in_house ?? unavailable}><span className="pro-note">Linked bookings, not physical room occupancy.</span></NumberCard>
-            <MovementCard label="Arrivals" scheduled={data.rooms.reported_arrivals} confirmed={data.rooms.arrivals} />
-            <MovementCard label="Departures" scheduled={data.rooms.reported_departures} confirmed={data.rooms.departures} />
-          </div>{data.rooms.registry && <div className="pro-room-registry">
-            {data.rooms.registry.names && <ul aria-label="Verified room names" className="pro-room-names">{data.rooms.registry.names.map(name => <li key={name}>{name}</li>)}</ul>}
-            <p className="pro-note">{data.rooms.registry.complete ? "Verified physical room master. Combined listings excluded." : "Verified mapped subset only; not the complete room total."} Room names do not indicate occupancy.</p>
-            {data.rooms.registry.catalog_verified_at && <p className="pro-note">Catalog verified: {date.format(new Date(data.rooms.registry.catalog_verified_at))} · {time.format(new Date(data.rooms.registry.catalog_verified_at))}</p>}
-          </div>}
-          <p className="pro-note">Reported booking groups are not confirmed check-ins or departures.</p>
-        </section>
+        <BookedRooms data={data} />
         {showPool && <section className="pro-card" aria-label="Pool admissions and payments">
           <h2>Pool</h2>{data.sections?.pool === false && <p className="pro-note">Source not connected yet.</p>}<div className="pro-note" style={{marginTop:0,marginBottom:8}}>Security count · Adults and kids are chargeable categories, not payment proof</div>
           <div className="pro-security-grid">
