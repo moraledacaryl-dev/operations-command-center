@@ -124,7 +124,7 @@ def reception(user: models.User = Depends(require_user), db: Session = Depends(g
             db.query(models.ReceptionCashObservation.id).first() is not None),
         "housekeeping": housekeeping if turnover_rows else None,
         "tasks": [{"id": task.id, "title": task.title} for task in tasks],
-        "handover": {"title": handover.title, "created_at": handover.created_at} if handover else None,
+        "handover": {"id": handover.id, "title": handover.title, "created_at": handover.created_at} if handover else None,
         "can_receive": can_receive,
     }
 

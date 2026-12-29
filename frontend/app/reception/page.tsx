@@ -487,7 +487,7 @@ export default function ReceptionPage() {
 
       <Card title="My Shift" icon="shift" actions={<>
         <RouteLink href="/my-work">Open My Work</RouteLink>
-        {snapshot.front_desk_id && <RouteLink href="/shift" onClick={selectFrontDesk}>Handover</RouteLink>}
+        {snapshot.front_desk_id && <RouteLink href={Number.isSafeInteger(snapshot.handover?.id) && Number(snapshot.handover?.id) > 0 ? `/shift?note=${snapshot.handover?.id}` : "/shift"} onClick={selectFrontDesk}>Handover</RouteLink>}
       </>}>
         <dl className={styles.rows}>
           <StatusRow label="Opening checklist" value={openingCountPending ? 'Opening cash count pending' : activeShift ? '✓ Operations opened' : workSession ? 'Not started' : 'Unavailable'} />

@@ -16,6 +16,7 @@
       --blue: #243b68;
       --brown: #7a5531;
       --olive: #5f6f52;
+      --teal: #196b6d;
     }
 
     * { box-sizing: border-box; }
@@ -65,13 +66,14 @@
       min-height: 118px;
       display: grid;
       align-content: end;
-      padding: 22px 24px;
+      padding: 22px 20px;
       border: 1px solid var(--line);
       border-radius: 22px;
       color: inherit;
       text-decoration: none;
       background: var(--paper);
       box-shadow: var(--shadow);
+      min-width: 0;
       overflow: hidden;
       transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
     }
@@ -94,20 +96,21 @@
       display: flex;
       align-items: end;
       justify-content: space-between;
-      gap: 16px;
+      gap: 12px;
     }
 
     strong {
       display: block;
       margin: 0;
-      font-size: 28px;
-      line-height: 1;
-      letter-spacing: -.05em;
+      font-size: clamp(21px, 1.5vw, 23px);
+      line-height: 1.12;
+      letter-spacing: -.04em;
     }
 
     .arrow {
       width: 31px;
       height: 31px;
+      flex: 0 0 31px;
       display: grid;
       place-items: center;
       border: 1px solid var(--line);
@@ -125,6 +128,47 @@
       background: var(--accent);
     }
 
+    a:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 4px;
+    }
+
+    .operations {
+      grid-column: 1 / -1;
+      min-height: 136px;
+      background: #263a2c;
+      border-color: #263a2c;
+      color: #fff;
+    }
+    .operations .arrow { border-color: #91a591; color: #fff; }
+    .operations:hover .arrow { background: #fff; color: #263a2c; border-color: #fff; }
+    .operations strong { font-size: clamp(28px, 3.4vw, 40px); }
+    .operations .description { color: #d5dfd6; }
+
+    .tile-label { display: grid; gap: 8px; min-width: 0; }
+    .description {
+      font-size: 13px;
+      line-height: 1.4;
+      color: #505c51;
+    }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: #d5dfd6;
+    }
+    .header-note {
+      margin: 5px 0 0;
+      color: #505c51;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      a, .arrow { transition: none; }
+      a:hover { transform: none; }
+    }
+
     footer {
       color: var(--muted);
       font-size: 13px;
@@ -134,6 +178,7 @@
     .pos { --accent: var(--blue); }
     .operations { --accent: var(--brown); }
     .staff { --accent: var(--olive); }
+    .inventory { --accent: var(--teal); }
 
     @media (max-width: 900px) {
       main { align-content: start; }
@@ -143,7 +188,10 @@
     @media (max-width: 560px) {
       main { width: min(420px, calc(100% - 32px)); padding: 32px 0; }
       .grid { grid-template-columns: 1fr; }
-      a { min-height: 108px; }
+      a { min-height: 96px; padding: 18px 20px; }
+      .operations { min-height: 126px; }
+      .operations strong { font-size: 30px; }
+      .grid { gap: 12px; }
       h1 { font-size: 48px; }
     }
   </style>
@@ -152,36 +200,61 @@
   <main>
     <header>
       <h1>Hidden Oasis</h1>
+      <p class="header-note">Open an app and sign in with your assigned account.</p>
     </header>
 
     <section class="grid" aria-label="Hidden Oasis applications">
-      <a class="accounting" href="https://accounting.hiddenoasis.app">
+      <a class="operations" href="https://operations.hiddenoasis.app">
         <div class="tile-content">
-          <strong>Accounting</strong>
+          <div class="tile-label">
+            <span class="eyebrow">Start here</span>
+            <strong>Operations</strong>
+            <span class="description">Your department dashboard, tasks and handover.</span>
+          </div>
           <span class="arrow" aria-hidden="true">↗</span>
         </div>
       </a>
 
       <a class="pos" href="https://pos.hiddenoasis.app">
         <div class="tile-content">
-          <strong>POS</strong>
+          <div class="tile-label">
+            <strong>POS</strong>
+            <span class="description">Sales, orders and kitchen tickets.</span>
+          </div>
           <span class="arrow" aria-hidden="true">↗</span>
         </div>
       </a>
 
-      <a class="operations" href="https://operations.hiddenoasis.app">
+      <a class="inventory" href="https://inventory.hiddenoasis.app">
         <div class="tile-content">
-          <strong>Operations</strong>
+          <div class="tile-label">
+            <strong>Inventory</strong>
+            <span class="description">Stock, requests and deliveries.</span>
+          </div>
+          <span class="arrow" aria-hidden="true">↗</span>
+        </div>
+      </a>
+
+      <a class="accounting" href="https://accounting.hiddenoasis.app">
+        <div class="tile-content">
+          <div class="tile-label">
+            <strong>Accounting</strong>
+            <span class="description">Transactions and guest accounts.</span>
+          </div>
           <span class="arrow" aria-hidden="true">↗</span>
         </div>
       </a>
 
       <a class="staff" href="https://staff.hiddenoasis.app">
         <div class="tile-content">
-          <strong>Staff</strong>
+          <div class="tile-label">
+            <strong>Staff &amp; Payroll</strong>
+            <span class="description">Schedule, requests and payroll.</span>
+          </div>
           <span class="arrow" aria-hidden="true">↗</span>
         </div>
       </a>
+
     </section>
 
     <footer>Hidden Oasis Systems · by C.M.</footer>
