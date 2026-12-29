@@ -53,7 +53,8 @@ async function prepare(page: Page, actor = account) {
     if (path === '/shift-notes' && method === 'GET') return respond(database.shiftNotes);
     if (path === '/shift-notes' && method === 'POST') {
       const input = route.request().postDataJSON();
-      const row = { ...input, id: 801, status: 'New', allowed_actions: ['acknowledge', 'follow-up-new'] };
+      const row = { ...input, id: 801, status: 'New', created_at: '2026-12-29T01:00:00Z',
+        updated_at: '2026-12-29T01:00:00Z', allowed_actions: ['acknowledge', 'follow-up-new'] };
       database.shiftNotes.push(row);
       return respond(row, 201);
     }
@@ -101,7 +102,14 @@ async function prepare(page: Page, actor = account) {
         record.status = 'Review';
         record.allowed_actions = ['request-changes', 'complete'];
       } else if (action[1] === 'shift-notes' && action[3] === 'follow-up-new') {
+        // Mirror the canonical handover transition: named actor and locked
+        // version must match, then the successful change advances the version.
+        const input = route.request().postDataJSON();
+        if (input.expected_actor_id !== actor.id || input.expected_updated_at !== record.updated_at) {
+          return respond({ detail: 'The handover changed. Refresh its details.' }, 409);
+        }
         record.status = 'Follow';
+        record.updated_at = '2026-12-29T01:01:00Z';
         record.allowed_actions = ['resolve-follow'];
       } else if (action[1] === 'fixes' && action[3] === 'start') {
         record.status = 'Working';
