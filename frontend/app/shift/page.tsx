@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { api, Entity } from '@/lib/api';
 import { Drawer } from '@/components/Drawer';
 import { Tabs } from '@/components/Tabs';
@@ -11,14 +12,14 @@ import { WorkspaceStats } from '@/components/WorkspaceStats';
 
 import { LoadingPanel } from '@/components/LoadingPanel';
 import { useActiveDepartment, useCreateIntent, useLatestRequest } from '@/lib/operation-hooks';
-import { getStoredUser } from '@/lib/session';
+import { getStoredUser, getCurrentDepartmentId } from '@/lib/session';
 import { hasCapability } from '@/lib/capabilities';
 
 function formatStamp(value?: string) {
   if (!value) return 'Time not recorded';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date);
+  return new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' }).format(date);
 }
 
 export default function ShiftPage() {
@@ -35,30 +36,104 @@ export default function ShiftPage() {
   const [error, setError] = useState('');
   const [actionNote, setActionNote] = useState('');
   const [loading, setLoading] = useState(true);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [actorId, setActorId] = useState<number | null>(null);
+  const openedActor = useRef<number | null>(null);
+  const creatingActor = useRef<number | null>(null);
+  const creatingDepartment = useRef<number | null>(null);
+  const requestSequence = useRef(0);
+  const mutationPending = useRef(false);
+  const handledLink = useRef<string | null>(null);
+  const linkedNote = useSearchParams().get('note');
   const { departmentId, hydrated } = useActiveDepartment();
   const canManageWork = hasCapability(getStoredUser(), 'manage_department');
   const beginRequest = useLatestRequest();
 
   const openCreate = useCallback(() => {
-    if (hasCapability(getStoredUser(), 'manage_department')) setShowAdd(true);
+    const user = getStoredUser();
+    const actor = Number(user?.id);
+    if (Number.isSafeInteger(actor) && actor > 0 && hasCapability(user, 'manage_department')) {
+      creatingActor.current = actor;
+      creatingDepartment.current = getCurrentDepartmentId(user);
+      setShowAdd(true);
+    }
   }, []);
+  const closeNote = useCallback(() => {
+    ++requestSequence.current;
+    openedActor.current = null;
+    setSelected(null); setActionNote(''); setNeedsRefresh(false);
+  }, []);
+  useEffect(() => {
+    const sync = () => {
+      const id = Number(getStoredUser()?.id);
+      setActorId(Number.isSafeInteger(id) && id > 0 ? id : null);
+      if (openedActor.current !== null && openedActor.current !== id) {
+        closeNote(); setError('Your account changed. Open the handover again.');
+      }
+      if (creatingActor.current !== null && creatingActor.current !== id) {
+        creatingActor.current = null; setShowAdd(false); setTitle(''); setNote('');
+      }
+    };
+    sync();
+    window.addEventListener('storage', sync);
+    window.addEventListener('focus', sync);
+    window.addEventListener('pageshow', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('focus', sync);
+      window.removeEventListener('pageshow', sync);
+    };
+  }, [closeNote]);
+  useEffect(() => {
+    closeNote(); setItems([]);
+    if (creatingActor.current !== null && creatingDepartment.current !== departmentId) {
+      creatingActor.current = null; setShowAdd(false); setTitle(''); setNote('');
+    }
+  }, [actorId, departmentId, closeNote]);
   useCreateIntent(openCreate);
 
-  const load = useCallback(async () => {
-    if (!hydrated) return;
+  const load = useCallback(async (silent = false) => {
+    if (!hydrated || !actorId) return;
+    const sameActor = () => Number(getStoredUser()?.id) === actorId;
     const request = beginRequest();
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       setError('');
       const rows = await api.listAll('shift-notes', { active: true, department_id: departmentId || '' }, { signal: request.signal });
-      if (request.isCurrent()) setItems(rows);
+      if (request.isCurrent() && sameActor()) setItems(rows);
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
-      if (request.isCurrent()) setError(err.message || 'Shift handover could not be loaded.');
-    } finally { if (request.isCurrent()) setLoading(false); }
-  }, [beginRequest, departmentId, hydrated]);
+      if (request.isCurrent() && sameActor()) setError(err.message || 'Shift handover could not be loaded.');
+    } finally { if (request.isCurrent() && sameActor() && !silent) setLoading(false); }
+  }, [beginRequest, departmentId, hydrated, actorId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const openNote = useCallback(async (id: number) => {
+    if (!Number.isSafeInteger(id) || id <= 0 || mutationPending.current) return;
+    const actor = Number(getStoredUser()?.id);
+    if (!Number.isSafeInteger(actor) || actor <= 0) return;
+    const sequence = ++requestSequence.current;
+    const same = () => sequence === requestSequence.current && Number(getStoredUser()?.id) === actor;
+    setError(''); setActionNote(''); setSelected(null); setNeedsRefresh(false);
+    try {
+      const detail = await api.get('shift-notes', id);
+      if (!same()) return;
+      if (Number(detail.id) !== id) throw new Error('The handover could not be confirmed. Reopen it.');
+      openedActor.current = actor; setSelected(detail);
+    } catch (err: any) {
+      if (same()) setError(err.message || 'Handover note could not be opened.');
+    }
+  }, []);
+  useEffect(() => {
+    if (linkedNote === null) { handledLink.current = null; return; }
+    if (!hydrated || !actorId || handledLink.current === linkedNote) return;
+    handledLink.current = linkedNote;
+    if (!/^[1-9]\d*$/.test(linkedNote) || !Number.isSafeInteger(Number(linkedNote))) {
+      setError('This handover link is invalid.'); return;
+    }
+    void openNote(Number(linkedNote));
+  }, [hydrated, actorId, linkedNote, openNote, departmentId]);
 
   const visible = useMemo(() => items.filter(item => {
     if (filter === 'Unresolved') return !['Done'].includes(String(item.status));
@@ -68,24 +143,45 @@ export default function ShiftPage() {
   }).sort((a, b) => new Date(String(b.created_at || b.updated_at || 0)).getTime() - new Date(String(a.created_at || a.updated_at || 0)).getTime()), [items, filter]);
 
   async function createNote() {
-    if (!title.trim() || !note.trim() || busy || !hydrated) return;
-    setBusy(true);
+    if (!title.trim() || !note.trim() || busy || !hydrated || mutationPending.current) return;
+    if (!creatingActor.current || creatingDepartment.current !== departmentId || Number(getStoredUser()?.id) !== creatingActor.current || !hasCapability(getStoredUser(), 'manage_department')) {
+      setShowAdd(false); setError('Your account or department changed. Open a new handover again.'); return;
+    }
+    mutationPending.current = true; setBusy(true);
     try {
       await api.create('shift-notes', { title: title.trim(), shift, category, urgency, note: note.trim(), status: 'New', department_id: departmentId || null });
       setTitle(''); setNote(''); setCategory('Other'); setUrgency('Normal'); setShowAdd(false); await load();
     } catch (err: any) { setError(err.message || 'Handover note could not be created.'); }
-    finally { setBusy(false); }
+    finally { mutationPending.current = false; setBusy(false); }
   }
 
   async function move(action: string) {
-    if (!selected || busy) return;
-    setBusy(true);
+    if (!selected || busy || needsRefresh || mutationPending.current || !(selected.allowed_actions || []).includes(action)) return;
+    const actor = openedActor.current;
+    if (!actor || Number(getStoredUser()?.id) !== actor) {
+      closeNote(); setError('Your account changed. Open the handover again.'); return;
+    }
+    if (typeof selected.updated_at !== 'string' || !selected.updated_at) {
+      setNeedsRefresh(true); setError('Refresh this handover before updating.'); return;
+    }
+    const id = Number(selected.id), sequence = requestSequence.current;
+    mutationPending.current = true; setBusy(true); setError('');
     try {
-      await api.workflowAction('shift-notes', selected.id, action, { note: actionNote.trim() || null });
-      setActionNote('');
-      setSelected(null); await load();
-    } catch (err: any) { setError(err.message || 'Handover note could not be updated.'); }
-    finally { setBusy(false); }
+      const updated = await api.workflowAction('shift-notes', id, action, {
+        note: actionNote.trim() || null, expected_actor_id: actor, expected_updated_at: selected.updated_at,
+      });
+      if (Number(getStoredUser()?.id) !== actor || sequence !== requestSequence.current) return;
+      if (Number(updated.id) !== id || typeof updated.updated_at !== 'string') throw new Error('The result could not be confirmed.');
+      // Keep the existing submit-and-return flow once the canonical write is
+      // confirmed. The training coach and the next handover remain reachable.
+      closeNote(); await load(true);
+    } catch (err: any) {
+      if (Number(getStoredUser()?.id) === actor && sequence === requestSequence.current) {
+        // Never auto-retry a mutation when its result was not confirmed. Read
+        // the canonical record first; a successful response cannot be duplicated.
+        setNeedsRefresh(true); setError('Update not confirmed. Refresh this handover before trying again.');
+      }
+    } finally { mutationPending.current = false; setBusy(false); }
   }
 
   const unresolved = items.filter(item => item.status !== 'Done').length;
@@ -95,13 +191,13 @@ export default function ShiftPage() {
   if (!hydrated || loading) return <><Top title="Shift handover" /><LoadingPanel label="Loading shift handover…" /></>;
 
   return <div className="ops-module">
-    <Top title="Shift handover" right={canManageWork ? <button data-testid="create-shift" className="btn" onClick={() => setShowAdd(value => !value)}><Icon name="plus" />New handover</button> : null} />
+    <Top title="Shift handover" right={canManageWork ? <button data-testid="create-shift" className="btn" onClick={() => { if (showAdd) setShowAdd(false); else openCreate(); }}><Icon name="plus" />New handover</button> : null} />
     <WorkspaceStats items={[
       { label: 'Open notes', value: error ? null : unresolved, icon: 'shift' },
       { label: 'Urgent', value: error ? null : urgent, icon: 'clock', attention: true },
       { label: 'Follow-ups', value: error ? null : follow, icon: 'tasks' },
     ]} />
-    {error ? <div className="pill urgent" role="alert" style={{ marginBottom: 12 }}>{error}</div> : null}
+    {error && !selected ? <div className="pill urgent" role="alert" style={{ marginBottom: 12 }}>{error}</div> : null}
     {canManageWork && showAdd ? <section className="panel" style={{ marginBottom: 16 }} data-testid="create-shift-form">
       <h2>New handover note</h2>
       <div className="form-grid" style={{ marginTop: 12 }}>
@@ -115,18 +211,18 @@ export default function ShiftPage() {
     </section> : null}
     <Tabs values={['Unresolved','Urgent','AM','PM','Night','All']} active={filter} onChange={setFilter} label="Shift note filters" />
     <div className="ops-handover-list">
-      {visible.map(item => <button type="button" className="ops-handover-card" key={item.id} onClick={async () => { try { setActionNote(''); setSelected(await api.get('shift-notes', item.id)); } catch (err: any) { setError(err.message || 'Handover note could not be opened.'); } }}>
+      {visible.map(item => <button type="button" className="ops-handover-card" key={item.id} onClick={() => void openNote(Number(item.id))}>
         <span className={`ops-shift-stamp ${item.shift === 'Night' ? 'ops-shift-night' : ''}`}><Icon name={item.shift === 'Night' ? 'clock' : 'sun'} /><strong>{item.shift || 'Shift'}</strong></span>
         <span className="ops-handover-body"><span className="ops-handover-meta"><span>{formatStamp(item.created_at || item.updated_at)}</span><span><Pill value={item.status} />{item.urgency === 'Urgent' ? <Pill value="Urgent" /> : null}</span></span><strong>{item.title}</strong><span className="ops-work-card-description">{item.note || 'Open this handover for details.'}</span><span className="ops-handover-footer">{item.category || 'Other'}{item.created_by_name ? ` · ${item.created_by_name}` : ''}<span>Read handover <Icon name="arrow" /></span></span></span>
       </button>)}
       {!visible.length ? <div className="empty"><Icon name="shift" />No handover notes in this view.</div> : null}
     </div>
-    <Drawer item={selected} title={selected?.title || "Handover note"} onClose={() => !busy && setSelected(null)}>
+    <Drawer item={selected} title={selected?.title || "Handover note"} onClose={() => !busy && closeNote()}>
       {selected ? <>
         <section className="panel" style={{ marginBottom: 16 }}><div className="card-line"><Pill value={selected.shift || 'Shift'} /><Pill value={selected.category || 'Other'} /><Pill value={selected.status || 'New'} /></div><h2>{selected.title}</h2><p style={{ lineHeight: 1.6 }}>{selected.note}</p><p className="muted">Recorded {formatStamp(selected.created_at || selected.updated_at)}</p></section>
-        <section className="panel"><h2>Handover action</h2>{(selected.allowed_actions || []).includes('reopen') ? <label className="label">Reopen reason<textarea className="textarea" value={actionNote} onChange={event => setActionNote(event.target.value)} /></label> : null}<div className="toolbar">
-          {(selected.allowed_actions || []).map((action: string) => <button className={action === 'acknowledge' ? 'btn' : 'btn secondary'} disabled={busy || (action === 'reopen' && !actionNote.trim())} key={action} onClick={() => move(action)}>{({ acknowledge: 'Acknowledge', 'follow-up-new': 'Carry forward', 'follow-up-seen': 'Carry forward', 'resolve-new': 'Resolve', 'resolve-seen': 'Resolve', 'resolve-follow': 'Resolve', reopen: 'Reopen' } as Record<string, string>)[action] || action}</button>)}
-        </div></section>
+        <section className="panel"><h2>Handover action</h2>{error ? <p role="alert">{error}</p> : null}<div className="toolbar"><button className="btn secondary" disabled={busy} onClick={() => void openNote(Number(selected.id))}>Refresh handover</button></div>{(selected.allowed_actions || []).includes('reopen') ? <label className="label">Reopen reason<textarea className="textarea" value={actionNote} onChange={event => setActionNote(event.target.value)} /></label> : null}<div className="toolbar">
+          {(selected.allowed_actions || []).map((action: string) => <button className={action === 'acknowledge' ? 'btn' : 'btn secondary'} disabled={busy || needsRefresh || (action === 'reopen' && !actionNote.trim())} key={action} onClick={() => move(action)}>{({ acknowledge: 'Acknowledge', 'follow-up-new': 'Carry forward', 'follow-up-seen': 'Carry forward', 'resolve-new': 'Resolve', 'resolve-seen': 'Resolve', 'resolve-follow': 'Resolve', reopen: 'Reopen' } as Record<string, string>)[action] || action}</button>)}
+        </div>{!(selected.allowed_actions || []).length ? <p className="muted">Read-only handover</p> : null}</section>
       </> : null}
     </Drawer>
   </div>;

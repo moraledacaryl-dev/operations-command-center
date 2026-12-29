@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -30,6 +30,13 @@ class WorkflowCommand(BaseModel):
     filename: str | None = None
 
 
+class ShiftWorkflowCommand(WorkflowCommand):
+    # Legacy clients are unchanged. The new drawer supplies both values
+    # and the server checks the named actor and exact version under row lock.
+    expected_actor_id: int | None = Field(default=None, gt=0, strict=True)
+    expected_updated_at: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class SubmissionDecisionCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -37,8 +44,8 @@ class SubmissionDecisionCommand(BaseModel):
     note: str | None = None
 
 
-def _operational_result(db: Session, user: models.User, resource: str, item_id: int, action: str, note: str | None):
-    obj = transition_operational(db, user, resource, item_id, action, note)
+def _operational_result(db: Session, user: models.User, resource: str, item_id: int, action: str, note: str | None, **preconditions):
+    obj = transition_operational(db, user, resource, item_id, action, note, **preconditions)
     result = model_to_dict(obj)
     result["allowed_actions"] = allowed_actions_for(db, user, resource, obj)
     return result
@@ -76,8 +83,12 @@ def guest_transition(item_id: int, action: Literal["follow-up", "resolve-open", 
 
 
 @router.post("/workflow/shift-notes/{item_id}/{action}")
-def shift_transition(item_id: int, action: Literal["acknowledge", "follow-up-new", "follow-up-seen", "resolve-new", "resolve-seen", "resolve-follow", "reopen"], payload: WorkflowCommand, user: models.User = Depends(require_user), db: Session = Depends(get_db)):
-    return _operational_result(db, user, "shift-notes", item_id, action, payload.note)
+def shift_transition(item_id: int, action: Literal["acknowledge", "follow-up-new", "follow-up-seen", "resolve-new", "resolve-seen", "resolve-follow", "reopen"], payload: ShiftWorkflowCommand, user: models.User = Depends(require_user), db: Session = Depends(get_db)):
+    if (payload.expected_actor_id is None) != (payload.expected_updated_at is None):
+        raise HTTPException(422, "Supply both handover actor and version.")
+    return _operational_result(db, user, "shift-notes", item_id, action, payload.note,
+                               expected_actor_id=payload.expected_actor_id,
+                               expected_updated_at=payload.expected_updated_at)
 
 
 @router.post("/workflow/requests/{request_id}/submit-approval")
