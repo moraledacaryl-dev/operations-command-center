@@ -103,7 +103,7 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
             <MovementCard label="Departures" scheduled={data.rooms.reported_departures} confirmed={data.rooms.departures} />
           </div>{data.rooms.registry && <div className="pro-room-registry">
             {data.rooms.registry.names && <ul aria-label="Verified room names" className="pro-room-names">{data.rooms.registry.names.map(name => <li key={name}>{name}</li>)}</ul>}
-            <p className="pro-note">{data.rooms.registry.complete ? "Physical rooms only. Combined bookings count each room once." : "Only verified room mappings are shown."} Room names alone do not show availability.</p>
+            <p className="pro-note">{data.rooms.registry.complete ? "Physical rooms only. Combined bookings count each room once." : "Verified mapped subset only; not the complete room total."} Room names alone do not show availability.</p>
             {data.rooms.registry.catalog_verified_at && <p className="pro-note">Catalog verified: {date.format(new Date(data.rooms.registry.catalog_verified_at))} · {time.format(new Date(data.rooms.registry.catalog_verified_at))}</p>}
           </div>}
           <p className="pro-note">Reported booking groups are not confirmed check-ins or departures.</p>
