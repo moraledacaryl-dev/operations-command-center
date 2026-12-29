@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
@@ -227,7 +227,12 @@ def create_resource_authorized(
     payload: dict[str, Any],
     user: models.User = Depends(require_user),
     db: Session = Depends(get_db),
+    expected_shift_actor: Annotated[int | None, Header(alias="X-Shift-Actor")] = None,
 ):
+    # Existing authenticated identity still owns and authorizes creation. The
+    # optional precondition rejects stale shared-computer handover drafts.
+    if resource == "shift-notes" and expected_shift_actor is not None and expected_shift_actor != user.id:
+        raise HTTPException(409, "Your login changed. Open a new handover again.")
     model = get_model(resource)
     if resource in SYSTEM_OWNED_RESOURCES:
         authorize_action(db, user, resource, Action.CREATE)

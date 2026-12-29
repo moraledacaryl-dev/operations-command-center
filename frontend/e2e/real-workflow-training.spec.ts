@@ -53,7 +53,7 @@ async function prepare(page: Page, actor = account) {
     if (path === '/shift-notes' && method === 'GET') return respond(database.shiftNotes);
     if (path === '/shift-notes' && method === 'POST') {
       const input = route.request().postDataJSON();
-      const row = { ...input, id: 801, status: 'New', created_at: '2026-12-29T01:00:00Z',
+      const row = { ...input, id: 801, submitted_by_id: actor.id, status: 'New', created_at: '2026-12-29T01:00:00Z',
         updated_at: '2026-12-29T01:00:00Z', allowed_actions: ['acknowledge', 'follow-up-new'] };
       database.shiftNotes.push(row);
       return respond(row, 201);
