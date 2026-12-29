@@ -15,6 +15,11 @@ import { useActiveDepartment, useCreateIntent, useLatestRequest } from '@/lib/op
 import { getStoredUser, getCurrentDepartmentId } from '@/lib/session';
 import { hasCapability } from '@/lib/capabilities';
 
+const expectedStatus: Record<string, string> = {
+  acknowledge: 'Seen', 'follow-up-new': 'Follow', 'follow-up-seen': 'Follow', reopen: 'Follow',
+  'resolve-new': 'Done', 'resolve-seen': 'Done', 'resolve-follow': 'Done',
+};
+
 function formatStamp(value?: string) {
   if (!value) return 'Time not recorded';
   const date = new Date(value);
@@ -204,11 +209,16 @@ export default function ShiftPage() {
         note: actionNote.trim() || null, expected_actor_id: actor, expected_updated_at: selected.updated_at,
       });
       if (Number(getStoredUser()?.id) !== actor || sequence !== requestSequence.current) return;
-      if (Number(updated.id) !== id || typeof updated.updated_at !== 'string') throw new Error('The result could not be confirmed.');
+      if (updated.id !== id || updated.department_id !== selected.department_id ||
+          !expectedStatus[action] || updated.status !== expectedStatus[action] ||
+          typeof updated.updated_at !== 'string' || !(Date.parse(updated.updated_at) > Date.parse(selected.updated_at)) ||
+          (action === 'acknowledge' && (updated.seen_by_id !== actor || !updated.seen_at))) {
+        throw new Error('The result could not be confirmed.');
+      }
       // Keep the existing submit-and-return flow once the canonical write is
       // confirmed. The training coach and the next handover remain reachable.
       closeNote(); await load(true);
-    } catch (err: any) {
+    } catch {
       if (Number(getStoredUser()?.id) === actor && sequence === requestSequence.current) {
         // Never auto-retry a mutation when its result was not confirmed. Read
         // the canonical record first; a successful response cannot be duplicated.
