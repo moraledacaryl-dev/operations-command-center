@@ -172,8 +172,9 @@ export default function ShiftPage() {
       });
       if (Number(getStoredUser()?.id) !== actor || sequence !== requestSequence.current) return;
       if (Number(updated.id) !== id || typeof updated.updated_at !== 'string') throw new Error('The result could not be confirmed.');
-      setSelected(current => current?.id === id ? { ...current, ...updated } : current);
-      setActionNote(''); await load(true);
+      // Keep the existing submit-and-return flow once the canonical write is
+      // confirmed. The training coach and the next handover remain reachable.
+      closeNote(); await load(true);
     } catch (err: any) {
       if (Number(getStoredUser()?.id) === actor && sequence === requestSequence.current) {
         // Never auto-retry a mutation when its result was not confirmed. Read
