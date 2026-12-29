@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { api, Entity } from '@/lib/api';
+import { api, ApiError, Entity } from '@/lib/api';
 import { Drawer } from '@/components/Drawer';
 import { Tabs } from '@/components/Tabs';
 import { Pill } from '@/components/Pill';
@@ -37,6 +37,9 @@ export default function ShiftPage() {
   const [actionNote, setActionNote] = useState('');
   const [loading, setLoading] = useState(true);
   const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
+  const [publishUnconfirmed, setPublishUnconfirmed] = useState(false);
+  const [checkedUnconfirmed, setCheckedUnconfirmed] = useState(false);
   const [actorId, setActorId] = useState<number | null>(null);
   const openedActor = useRef<number | null>(null);
   const creatingActor = useRef<number | null>(null);
@@ -71,7 +74,7 @@ export default function ShiftPage() {
         closeNote(); setError('Your account changed. Open the handover again.');
       }
       if (creatingActor.current !== null && creatingActor.current !== id) {
-        creatingActor.current = null; setShowAdd(false); setTitle(''); setNote('');
+        creatingActor.current = null; setShowAdd(false); setTitle(''); setNote(''); setPublishUnconfirmed(false); setCheckedUnconfirmed(false);
       }
     };
     sync();
@@ -87,24 +90,32 @@ export default function ShiftPage() {
   useEffect(() => {
     closeNote(); setItems([]);
     if (creatingActor.current !== null && creatingDepartment.current !== departmentId) {
-      creatingActor.current = null; setShowAdd(false); setTitle(''); setNote('');
+      creatingActor.current = null; setShowAdd(false); setTitle(''); setNote(''); setPublishUnconfirmed(false); setCheckedUnconfirmed(false);
     }
   }, [actorId, departmentId, closeNote]);
   useCreateIntent(openCreate);
 
   const load = useCallback(async (silent = false) => {
-    if (!hydrated || !actorId) return;
-    const sameActor = () => Number(getStoredUser()?.id) === actorId;
+    if (!hydrated || !actorId) return false;
+    const sameWorkspace = () => {
+      const user = getStoredUser();
+      return Number(user?.id) === actorId && getCurrentDepartmentId(user) === departmentId;
+    };
     const request = beginRequest();
     if (!silent) setLoading(true);
     try {
       setError('');
       const rows = await api.listAll('shift-notes', { active: true, department_id: departmentId || '' }, { signal: request.signal });
-      if (request.isCurrent() && sameActor()) setItems(rows);
+      if (request.isCurrent() && sameWorkspace()) { setItems(rows); setListFailed(false); return true; }
     } catch (err: any) {
-      if (err?.name === 'AbortError') return;
-      if (request.isCurrent() && sameActor()) setError(err.message || 'Shift handover could not be loaded.');
-    } finally { if (request.isCurrent() && sameActor() && !silent) setLoading(false); }
+      if (err?.name === 'AbortError') return false;
+      if (request.isCurrent() && sameWorkspace()) {
+        setItems([]);
+        setListFailed(true);
+        setError(err.message || 'Shift handover could not be loaded.');
+      }
+    } finally { if (request.isCurrent() && sameWorkspace() && !silent) setLoading(false); }
+    return false;
   }, [beginRequest, departmentId, hydrated, actorId]);
 
   useEffect(() => { void load(); }, [load]);
@@ -114,7 +125,11 @@ export default function ShiftPage() {
     const actor = Number(getStoredUser()?.id);
     if (!Number.isSafeInteger(actor) || actor <= 0) return;
     const sequence = ++requestSequence.current;
-    const same = () => sequence === requestSequence.current && Number(getStoredUser()?.id) === actor;
+    const department = getCurrentDepartmentId(getStoredUser());
+    const same = () => {
+      const user = getStoredUser();
+      return sequence === requestSequence.current && Number(user?.id) === actor && getCurrentDepartmentId(user) === department;
+    };
     setError(''); setActionNote(''); setSelected(null); setNeedsRefresh(false);
     try {
       const detail = await api.get('shift-notes', id);
@@ -143,16 +158,34 @@ export default function ShiftPage() {
   }).sort((a, b) => new Date(String(b.created_at || b.updated_at || 0)).getTime() - new Date(String(a.created_at || a.updated_at || 0)).getTime()), [items, filter]);
 
   async function createNote() {
-    if (!title.trim() || !note.trim() || busy || !hydrated || mutationPending.current) return;
-    if (!creatingActor.current || creatingDepartment.current !== departmentId || Number(getStoredUser()?.id) !== creatingActor.current || !hasCapability(getStoredUser(), 'manage_department')) {
+    if (!title.trim() || !note.trim() || busy || !hydrated || publishUnconfirmed || mutationPending.current) return;
+    const actor = creatingActor.current;
+    const department = creatingDepartment.current;
+    const sameWorkspace = () => {
+      const user = getStoredUser();
+      return Number(user?.id) === actor && getCurrentDepartmentId(user) === department;
+    };
+    if (!actor || department !== departmentId || !sameWorkspace() || !hasCapability(getStoredUser(), 'manage_department')) {
       setShowAdd(false); setError('Your account or department changed. Open a new handover again.'); return;
     }
-    mutationPending.current = true; setBusy(true);
+    mutationPending.current = true; setBusy(true); setError('');
     try {
-      await api.create('shift-notes', { title: title.trim(), shift, category, urgency, note: note.trim(), status: 'New', department_id: departmentId || null });
+      const result = await api.createShiftNote(actor, { title: title.trim(), shift, category, urgency, note: note.trim(), status: 'New', department_id: department || null });
+      if (!sameWorkspace()) return;
+      if (!Number.isSafeInteger(Number(result?.id)) || Number(result?.id) <= 0 || Number(result?.submitted_by_id) !== actor) {
+        throw new Error('Publication response could not be confirmed.');
+      }
       setTitle(''); setNote(''); setCategory('Other'); setUrgency('Normal'); setShowAdd(false); await load();
-    } catch (err: any) { setError(err.message || 'Handover note could not be created.'); }
-    finally { mutationPending.current = false; setBusy(false); }
+    } catch (err: any) {
+      if (sameWorkspace()) {
+        if (!(err instanceof ApiError) || err.status >= 500 || err.status === 408) {
+          // A response lost after commit must never result in a blind repeat.
+          setPublishUnconfirmed(true); setCheckedUnconfirmed(false);
+          setItems([]); setListFailed(true);
+          setError('Publication not confirmed. Check saved handovers before starting another note.');
+        } else setError(err.message || 'Handover note could not be created.');
+      }
+    } finally { mutationPending.current = false; setBusy(false); }
   }
 
   async function move(action: string) {
@@ -193,11 +226,12 @@ export default function ShiftPage() {
   return <div className="ops-module">
     <Top title="Shift handover" right={canManageWork ? <button data-testid="create-shift" className="btn" onClick={() => { if (showAdd) setShowAdd(false); else openCreate(); }}><Icon name="plus" />New handover</button> : null} />
     <WorkspaceStats items={[
-      { label: 'Open notes', value: error ? null : unresolved, icon: 'shift' },
-      { label: 'Urgent', value: error ? null : urgent, icon: 'clock', attention: true },
-      { label: 'Follow-ups', value: error ? null : follow, icon: 'tasks' },
+      { label: 'Open notes', value: listFailed ? null : unresolved, icon: 'shift' },
+      { label: 'Urgent', value: listFailed ? null : urgent, icon: 'clock', attention: true },
+      { label: 'Follow-ups', value: listFailed ? null : follow, icon: 'tasks' },
     ]} />
     {error && !selected ? <div className="pill urgent" role="alert" style={{ marginBottom: 12 }}>{error}</div> : null}
+    {listFailed ? <button className="btn secondary" type="button" disabled={busy} onClick={() => void load()}>Retry handover list</button> : null}
     {canManageWork && showAdd ? <section className="panel" style={{ marginBottom: 16 }} data-testid="create-shift-form">
       <h2>New handover note</h2>
       <div className="form-grid" style={{ marginTop: 12 }}>
@@ -207,7 +241,8 @@ export default function ShiftPage() {
         <label className="label">Priority<select data-training-field="urgency" className="select" value={urgency} onChange={e => setUrgency(e.target.value)}><option>Low</option><option>Normal</option><option>Urgent</option></select></label>
       </div>
       <label className="label">Handover detail<textarea data-training-field="note" className="textarea" value={note} onChange={e => setNote(e.target.value)} /></label>
-      <div className="toolbar"><button className="btn" disabled={busy || !title.trim() || !note.trim()} onClick={createNote}>{busy ? 'Saving…' : 'Publish handover'}</button><button className="btn secondary" onClick={() => setShowAdd(false)}>Cancel</button></div>
+      {publishUnconfirmed ? <div role="status"><p>Do not publish the same note again until you check whether it was already saved.</p><div className="toolbar"><button className="btn secondary" disabled={busy} onClick={async () => { if (await load(true)) setCheckedUnconfirmed(true); }}>Check saved handovers</button><button className="btn secondary" disabled={busy || !checkedUnconfirmed} onClick={() => { setTitle(''); setNote(''); setCategory('Other'); setUrgency('Normal'); setPublishUnconfirmed(false); setCheckedUnconfirmed(false); setError(''); }}>Start fresh draft</button></div></div> : null}
+      <div className="toolbar"><button className="btn" disabled={busy || publishUnconfirmed || !title.trim() || !note.trim()} onClick={createNote}>{busy ? 'Saving…' : 'Publish handover'}</button><button className="btn secondary" onClick={() => setShowAdd(false)}>Cancel</button></div>
     </section> : null}
     <Tabs values={['Unresolved','Urgent','AM','PM','Night','All']} active={filter} onChange={setFilter} label="Shift note filters" />
     <div className="ops-handover-list">
@@ -215,7 +250,7 @@ export default function ShiftPage() {
         <span className={`ops-shift-stamp ${item.shift === 'Night' ? 'ops-shift-night' : ''}`}><Icon name={item.shift === 'Night' ? 'clock' : 'sun'} /><strong>{item.shift || 'Shift'}</strong></span>
         <span className="ops-handover-body"><span className="ops-handover-meta"><span>{formatStamp(item.created_at || item.updated_at)}</span><span><Pill value={item.status} />{item.urgency === 'Urgent' ? <Pill value="Urgent" /> : null}</span></span><strong>{item.title}</strong><span className="ops-work-card-description">{item.note || 'Open this handover for details.'}</span><span className="ops-handover-footer">{item.category || 'Other'}{item.created_by_name ? ` · ${item.created_by_name}` : ''}<span>Read handover <Icon name="arrow" /></span></span></span>
       </button>)}
-      {!visible.length ? <div className="empty"><Icon name="shift" />No handover notes in this view.</div> : null}
+      {!visible.length && !listFailed ? <div className="empty"><Icon name="shift" />No handover notes in this view.</div> : null}
     </div>
     <Drawer item={selected} title={selected?.title || "Handover note"} onClose={() => !busy && closeNote()}>
       {selected ? <>
