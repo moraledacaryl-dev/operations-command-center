@@ -49,7 +49,7 @@ for (const viewport of [{width:390,height:844},{width:1536,height:864}]) {
     await page.goto('/resort-overview');
     const rooms = page.getByRole('region',{name:'Rooms',exact:true});
     await expect(rooms.getByRole('heading',{name:'Rooms',exact:true})).toBeVisible();
-    await expect(rooms.getByText("Today's booked rooms",{exact:true})).toBeVisible();
+    await expect(rooms.getByText("Synced bookings only",{exact:true})).toBeVisible();
     await expect(rooms.locator('strong')).toHaveText('2');
     await expect(rooms.getByRole('list',{name:'Booked room names'})).toContainText('Fictional room B');
     await expect(rooms.getByText('Only synced reservations.',{exact:true})).toBeVisible();
@@ -131,4 +131,31 @@ test('booked rooms fail closed for missing, zero, stale, inconsistent evidence a
   const rooms = page.getByRole('region',{name:'Rooms',exact:true});
   await expect(rooms.locator('strong')).toHaveText('2');
   await expect(rooms.getByText(/Last updated.*Dec.*27.*2026/)).toBeVisible();
+});
+
+test('authoritative same-day six-room proof, genuine zero and stale Last updated via actual viewer route', async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem('cc_user',JSON.stringify({id:21,role:'resort_viewer'})));
+  const names=['Fictional A','Fictional B','Fictional C','Fictional D','Fictional E','Fictional F','Fictional G','Fictional H'];
+  let state=0;
+  await page.route('**/api/parent-resort-overview',route=>route.fulfill({json:{
+    ...sample,rooms:{...sample.rooms,registry:{
+      ...sample.rooms.registry!,mapped:{...number,value:8},complete:true,names,
+      booked:state===2?{...number,state:'stale',value:null}:{...number,state:'verified',value:state===0?6:0},
+      booked_names:state===2?null:state===0?names.slice(0,6):[],
+    }},
+  }}));
+  await page.goto('/resort-overview');
+  const rooms=page.getByRole('region',{name:'Rooms',exact:true});
+  await expect(rooms.getByText("Today's booked rooms",{exact:true})).toBeVisible();
+  await expect(rooms.locator('strong')).toHaveText('6');
+  await expect(rooms.getByRole('list',{name:'Booked room names'}).locator('li')).toHaveCount(6);
+  await expect(rooms.getByText('Only synced reservations.',{exact:true})).toHaveCount(0);
+  state=1; await page.reload();
+  await expect(rooms.locator('strong')).toHaveText('0');
+  await expect(rooms.getByRole('list',{name:'Booked room names'})).toHaveCount(0);
+  state=2; await page.reload();
+  await expect(rooms.locator('strong')).toHaveText('Unavailable');
+  await expect(rooms.getByText('Last updated',{exact:false})).toBeVisible();
+  await expect(rooms.getByText('Booking details unavailable.',{exact:true})).toBeVisible();
+  for(const name of ['Pool','Chiller','Ice cream']) await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
 });

@@ -43,26 +43,29 @@ function BookedRooms({ data }: { data: ParentOverview }) {
   const names = registry?.booked_names;
   const syncedAt = booked?.observed_at ? new Date(booked.observed_at) : null;
   const valid = booked && ['reported', 'verified'].includes(booked.state)
-    && typeof booked.value === 'number' && Number.isInteger(booked.value) && booked.value > 0
+    && typeof booked.value === 'number' && Number.isInteger(booked.value)
+    && (booked.state === 'verified' ? booked.value >= 0 && registry?.complete === true : booked.value > 0)
     && Array.isArray(names) && names.length === booked.value && names.every(name => typeof name === 'string' && !!name.trim())
     && new Set(names.map(name => name.toLocaleLowerCase('en-PH'))).size === names.length
     && Array.isArray(registry?.names) && names.every(name => registry?.names?.includes(name))
     && syncedAt && Number.isFinite(syncedAt.getTime());
-  const localDate = syncedAt && valid ? new Intl.DateTimeFormat('en-CA', {
+  const displayStamp = syncedAt && Number.isFinite(syncedAt.getTime()) && (valid || booked?.state === 'stale');
+  const localDate = syncedAt && displayStamp ? new Intl.DateTimeFormat('en-CA', {
     timeZone:'Asia/Manila', year:'numeric', month:'2-digit', day:'2-digit',
   }).formatToParts(syncedAt) : [];
   const syncDay = ['year','month','day'].map(part => localDate.find(value => value.type === part)?.value).join('-');
-  const lastUpdate = valid && syncedAt
+  const lastUpdate = displayStamp && syncedAt
     ? (syncDay === data.business_date ? '' : date.format(syncedAt) + ' · ') + time.format(syncedAt)
     : null;
   return <section className="pro-card" aria-label="Rooms">
     <h2>Rooms</h2>
     <div className="pro-number">
-      <span className="pro-label">Today&apos;s booked rooms</span>
+      <span className="pro-label">{booked?.state === 'reported' && valid ? 'Synced bookings only' : "Today's booked rooms"}</span>
       <strong>{valid ? booked?.value?.toLocaleString('en-PH') : 'Unavailable'}</strong>
-      {valid && names && <ul aria-label="Booked room names" className="pro-room-names">{names.map(name => <li key={name}>{name}</li>)}</ul>}
+      {valid && names && names.length > 0 && <ul aria-label="Booked room names" className="pro-room-names">{names.map(name => <li key={name}>{name}</li>)}</ul>}
       <span className="pro-status">{lastUpdate ? 'Last updated ' + lastUpdate : 'Booking details unavailable.'}</span>
-      {valid && <span className="pro-note">Only synced reservations.</span>}
+      {valid && booked?.state === 'reported' && <span className="pro-note">Only synced reservations.</span>}
+      {!valid && lastUpdate && <span className="pro-note">Booking details unavailable.</span>}
     </div>
   </section>;
 }
