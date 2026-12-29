@@ -43,17 +43,26 @@ for (const viewport of [{width:390,height:844},{width:1536,height:864}]) {
     await page.setViewportSize(viewport);
     await page.addInitScript(() => localStorage.setItem('cc_user',JSON.stringify({id:21,role:'resort_viewer'})));
     let enabled = false;
+    const names = Array.from('ABCDEFGH', letter => 'Fictional room ' + letter);
+    const registry = {...sample.rooms.registry!, complete:true, mapped:{...number,value:8}, names,
+      booked:{...sample.rooms.registry!.booked!,observed_at:'2026-12-27T15:55:00Z'}};
     await page.route('**/api/parent-resort-overview',route => route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
-      ...sample, sections:{pool:enabled,chiller:false,ice_cream:false},
+      ...sample, rooms:{...sample.rooms, total:registry.mapped, occupied:enabled?{...number,value:0}:missing, registry:enabled?
+        {...registry, booked:missing, booked_names:null}:registry}, sections:{pool:enabled,chiller:false,ice_cream:false},
       pool:{...sample.pool,admissions:missing,chargeable:missing,security_categories:null,window_coverage:null,pending:missing},
     })}));
     await page.goto('/resort-overview');
     await expect(page.getByRole('heading',{name:'Rooms',exact:true})).toBeVisible();
     await expect(page.getByRole('list',{name:'Verified room names'})).toContainText('Fictional room A');
     await expect(page.locator('.pro-number').filter({has:page.getByText('Reported in-house booking groups',{exact:true})})).toContainText('5');
-    await expect(page.locator('.pro-number').filter({has:page.getByText('Booked rooms',{exact:true})})).toContainText('2');
+    await expect(page.locator('.pro-number').filter({has:page.getByText('Booked tonight',{exact:true})})).toContainText('2');
     await expect(page.getByRole('list',{name:'Reported booked room names'})).toContainText('Fictional room B');
-    await expect(page.locator('.pro-number').filter({has:page.getByText('Available rooms',{exact:true})})).toContainText('Not available');
+    await expect(page.getByRole('list',{name:'Verified room names'}).getByRole('listitem')).toHaveCount(8);
+    await expect(page.getByText(/Oldest sync.*Dec 27.*11:55.*Manila/)).toBeVisible();
+    for (const label of ['Available tonight','Occupied now']) {
+      await expect(page.locator('.pro-number').filter({has:page.getByText(label,{exact:true})}).locator('strong')).toHaveText('Unknown');
+    }
+    await expect(page.getByText(/Room blocks are unverified/)).toBeVisible();
     for(const name of ['Pool','Chiller','Ice cream']) await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
     await expect(page.getByText('Source not connected yet.',{exact:true})).toHaveCount(3);
     await expect(page.getByText('Total rooms',{exact:true})).toBeVisible();
@@ -67,6 +76,9 @@ for (const viewport of [{width:390,height:844},{width:1536,height:864}]) {
     await page.screenshot({path:'test-results/ui-audit/parent-all-sections-fictional-'+viewport.width+'.png',fullPage:true});
     enabled=true;
     await page.reload();
+    await expect(page.locator('.pro-number').filter({has:page.getByText('Booked tonight')}).locator('strong')).toHaveText('—');
+    await expect(page.locator('.pro-number').filter({has:page.getByText('Occupied now')}).locator('strong')).toHaveText('0');
+    await expect(page.getByRole('list',{name:'Reported booked room names'})).toHaveCount(0);
     const pool=page.getByRole('region',{name:'Pool admissions and payments'});
     await expect(pool).toBeVisible();
     await expect(pool.getByText('Not available',{exact:true}).first()).toBeVisible();
