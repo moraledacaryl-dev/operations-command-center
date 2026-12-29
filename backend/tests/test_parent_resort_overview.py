@@ -179,3 +179,29 @@ def test_reported_booked_physical_subset_never_implies_available_or_occupied():
         rooms=overview_projection(now=NOW,room_registry={**evidence,"booked_rooms":{**evidence["booked_rooms"],**update}})["rooms"]
         assert rooms["registry"]["booked"]["value"] is None
         assert rooms["registry"]["booked_names"] is None
+
+def test_authoritative_booked_room_proof_complete_zero_stale_and_legacy_isolation():
+    names=[f"Fictional {n}" for n in "ABCDEFGH"]
+    booked={"coverage":"verified_booked_physical_rooms","state":"verified","count":6,
+            "names":names[:6],"verified_at":(NOW-timedelta(minutes=3)).isoformat(),
+            "guest_name":"PRIVATE"}
+    evidence=source("complete_verified_room_registry",catalog_verified_at=(NOW-timedelta(hours=1)).isoformat(),
+                    physical_room_count=8,room_names=names,booked_rooms=booked)
+    def read(changes=None,root=None):
+        r={**evidence,**(root or {}),"booked_rooms":{**booked,**(changes or {})}}
+        return overview_projection(now=NOW,room_registry=r)["rooms"]
+    rooms=read()
+    assert rooms["registry"]["booked"]["state"]=="verified"
+    assert rooms["registry"]["booked"]["value"]==6
+    assert rooms["registry"]["booked_names"]==names[:6]
+    assert rooms["available"]["value"] is None and rooms["occupied"]["value"] is None
+    assert "PRIVATE" not in str(rooms)
+    zero=read({"count":0,"names":[]})
+    assert zero["registry"]["booked"]["value"]==0 and zero["registry"]["booked_names"]==[]
+    for changes in ({"state":"stale"}, {"verified_at":(NOW-timedelta(minutes=10)).isoformat()}):
+        r=read(changes)["registry"]
+        assert r["booked"]["state"]=="stale" and r["booked"]["value"] is None and r["booked_names"] is None
+    for changes in ({"count":9}, {"count":0}, {"state":"reported"}, {"names":names[:5]+["Unknown"]},
+                    {"names":names[:5]+[names[0]]}, {"verified_at":(NOW+timedelta(seconds=1)).isoformat()}):
+        assert read(changes)["registry"]["booked"]["value"] is None
+    assert read(root={"coverage":"verified_mapped_room_subset"})["registry"]["booked"]["value"] is None

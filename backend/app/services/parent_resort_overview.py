@@ -218,6 +218,23 @@ def _registry_projection(source, now):
                     and len(set(labels)) == booked_count))):
             booked_metric = {"state": "reported", "value": booked_count, "observed_at": mirrored.isoformat()}
             booked_names = labels
+
+    elif isinstance(booked, dict) and booked.get("coverage") == "verified_booked_physical_rooms":
+        verified_at = _stamp(booked.get("verified_at"), now)
+        booked_count, labels, state = booked.get("count"), booked.get("names"), booked.get("state")
+        if (source["coverage"] == "complete_verified_room_registry" and names is not None
+                and verified_at and verified_at <= stamp
+                and verified_at.astimezone(ZONE).date() == now.astimezone(ZONE).date()
+                and state in ("verified", "stale")
+                and type(booked_count) is int and 0 <= booked_count <= count
+                and isinstance(labels, list) and len(labels) == booked_count
+                and all(isinstance(label, str) and label in names for label in labels)
+                and len({label.casefold() for label in labels}) == booked_count):
+            if state == "stale" or now - verified_at >= timedelta(minutes=10):
+                booked_metric = _empty("stale", verified_at.isoformat())
+            else:
+                booked_metric = {"state": "verified", "value": booked_count, "observed_at": verified_at.isoformat()}
+                booked_names = labels
     return {"mapped": {"state": "verified", "value": count, "observed_at": stamp.isoformat()},
             "booked": booked_metric, "booked_names": booked_names,
             "complete": source["coverage"] == "complete_verified_room_registry",
