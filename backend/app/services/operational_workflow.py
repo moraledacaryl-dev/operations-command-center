@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..authorization_policy import Action, authorize_action
 from ..clock import utc_now
-from ..utils import log_activity, mark_completed_if_needed
+from ..utils import log_activity, mark_completed_if_needed, model_to_dict
 
 
 @dataclass(frozen=True)
@@ -108,6 +108,7 @@ def transition_operational(
     item_id: int,
     action: str,
     note: str | None = None,
+    *, expected_actor_id: int | None = None, expected_updated_at: str | None = None,
 ):
     model = RESOURCE_MODELS.get(resource)
     transition = TRANSITIONS.get(resource, {}).get(action)
@@ -118,6 +119,10 @@ def transition_operational(
     if obj is None:
         raise HTTPException(status_code=404, detail="Record not found")
     authorize_action(db, user, resource, Action.TRANSITION, obj=obj)
+    if expected_actor_id is not None and user.id != expected_actor_id:
+        raise HTTPException(409, "Your login changed. Open the handover again.")
+    if expected_updated_at is not None and model_to_dict(obj)["updated_at"] != expected_updated_at:
+        raise HTTPException(409, "The handover changed. Refresh its details.")
 
     if obj.status != transition.source:
         raise HTTPException(
