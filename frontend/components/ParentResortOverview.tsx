@@ -18,9 +18,12 @@ const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP
 const date = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
 const time = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 
-function stamp(metric: Metric) {
+const mirrorDate = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' });
+
+function stamp(metric: Metric, withDate = false) {
   const parsed = metric.observed_at ? new Date(metric.observed_at) : null;
-  return parsed && Number.isFinite(parsed.getTime()) ? time.format(parsed) : null;
+  if (!parsed || !Number.isFinite(parsed.getTime())) return null;
+  return withDate ? mirrorDate.format(parsed) + ' · ' + time.format(parsed) : time.format(parsed);
 }
 function display(metric: Metric, currency = false) {
   if (metric.value === null || !Number.isFinite(metric.value) || !['reported', 'verified'].includes(metric.state)) return '—';
@@ -33,6 +36,14 @@ function Status({ metric, recorded = false }: { metric: Metric; recorded?: boole
 }
 function NumberCard({ label, metric, currency = false, children }: { label: string; metric: Metric; currency?: boolean; children?: React.ReactNode }) {
   return <div className="pro-number"><span className="pro-label">{label}</span><strong>{display(metric, currency)}</strong><Status metric={metric} />{children}</div>;
+}
+function RoomCount({ label, metric = unavailable, reason }: { label: string; metric?: Metric; reason: string }) {
+  if (metric.state === 'verified' && metric.value !== null) return <NumberCard label={label} metric={metric} />;
+  return <div className="pro-number">
+    <span className="pro-label">{label}</span>
+    <strong>Unknown</strong>
+    {metric.state === 'stale' ? <Status metric={metric} /> : <span className="pro-note">{reason}</span>}
+  </div>;
 }
 /** Scheduled movement is the primary parent-facing figure. Actual confirmation remains separate. */
 function MovementCard({ label, scheduled, confirmed }: {label: string; scheduled: Metric; confirmed: Metric}) {
@@ -56,6 +67,7 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
   // can see a requested daily metric. Disabled sources remain honest dashes.
   const showPool = true, showChiller = true, showIceCream = true;
   const roomOnly = false;
+  const booked = data.rooms.registry?.booked ?? unavailable;
   return <main className="pro-root">
     <style>{`
       .pro-root{--pro-ink:#153b31;--pro-muted:#4c685c;--pro-edge:#d9e6df;font-family:Inter,system-ui,sans-serif;color:var(--pro-ink);background:#f3f7f4;min-height:100vh;padding:clamp(16px,2vw,26px);box-sizing:border-box}
@@ -75,15 +87,23 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
         <section className="pro-card" aria-label="Rooms and guests">
           <h2>Rooms</h2><div className="pro-room-grid">
             <NumberCard label="Total rooms" metric={data.rooms.total}>{data.rooms.registry && !data.rooms.registry.complete && <span className="pro-note">Verified mapped rooms: {display(data.rooms.registry.mapped)} <Status metric={data.rooms.registry.mapped} /></span>}</NumberCard>
-            <NumberCard label="Booked rooms" metric={data.rooms.registry?.booked ?? unavailable}><span className="pro-note">Reported booked rooms only; known scheduled physical rooms, not a full total.</span>{data.rooms.registry?.booked_names && <ul aria-label="Reported booked room names" className="pro-room-names">{data.rooms.registry.booked_names.map(name => <li key={name}>{name}</li>)}</ul>}</NumberCard>
-            <NumberCard label="Available rooms" metric={data.rooms.available ?? unavailable} />
-            <NumberCard label="Occupied rooms" metric={data.rooms.occupied}><span className="pro-note">Actual confirmed check-ins.</span></NumberCard>
+            <div className="pro-number">
+              <span className="pro-label">Booked tonight</span>
+              <strong>{display(booked)}</strong>
+              {booked.state === 'reported' && booked.value !== null ? <>
+                <span className="pro-status" data-state="reported">Reported rooms only</span>
+                <span className="pro-note">Oldest sync · {stamp(booked, true)} Manila</span>
+                {data.rooms.registry?.booked_names && <ul aria-label="Reported booked room names" className="pro-room-names">{data.rooms.registry.booked_names.map(name => <li key={name}>{name}</li>)}</ul>}
+              </> : <Status metric={booked} />}
+            </div>
+            <RoomCount label="Available tonight" metric={data.rooms.available} reason="The booking list is partial. Room blocks are unverified." />
+            <RoomCount label="Occupied now" metric={data.rooms.occupied} reason="Requires confirmed check-ins and check-outs." />
             <NumberCard label="Reported in-house booking groups" metric={data.rooms.reported_in_house ?? unavailable}><span className="pro-note">Linked bookings, not physical room occupancy.</span></NumberCard>
             <MovementCard label="Arrivals" scheduled={data.rooms.reported_arrivals} confirmed={data.rooms.arrivals} />
             <MovementCard label="Departures" scheduled={data.rooms.reported_departures} confirmed={data.rooms.departures} />
           </div>{data.rooms.registry && <div className="pro-room-registry">
             {data.rooms.registry.names && <ul aria-label="Verified room names" className="pro-room-names">{data.rooms.registry.names.map(name => <li key={name}>{name}</li>)}</ul>}
-            <p className="pro-note">{data.rooms.registry.complete ? "Verified physical room master. Combined listings excluded." : "Verified mapped subset only; not the complete room total."} Room names do not indicate occupancy.</p>
+            <p className="pro-note">{data.rooms.registry.complete ? "Physical rooms only. Combined bookings count each room once." : "Only verified room mappings are shown."} Room names alone do not show availability.</p>
             {data.rooms.registry.catalog_verified_at && <p className="pro-note">Catalog verified: {date.format(new Date(data.rooms.registry.catalog_verified_at))} · {time.format(new Date(data.rooms.registry.catalog_verified_at))}</p>}
           </div>}
           <p className="pro-note">Reported booking groups are not confirmed check-ins or departures.</p>
