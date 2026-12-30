@@ -11,7 +11,7 @@ export type ParentOverview = {
   rooms: { total: Metric; registry?: {mapped: Metric; complete:boolean; names:string[] | null; catalog_verified_at:string | null; booked?:Metric; booked_names?:string[] | null} | null; available?:Metric; occupied: Metric; arrivals: Metric; departures: Metric; reported_in_house?: Metric; reported_arrivals: Metric; reported_departures: Metric };
   pool: { admissions: Metric; chargeable?: Metric; unclassified?: Metric; security_categories?: SecurityCategories | null; window_coverage?: {submitted: number; expected: number; complete: boolean; last_submitted_at: string} | null; payments: Record<'cash' | 'gcash' | 'bank' | 'other', Payment>; pending: Metric };
   chiller: { sales: Metric; pending: Metric; receipt_match_only?: boolean; matched_receipts?: Metric };
-  ice_cream: { sales: Metric; pending: Metric };
+  ice_cream: { sales: Metric; pending: Metric; manual_cash_only?: boolean; reviewed_receipts?: Metric };
 };
 
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 });
@@ -130,7 +130,7 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
           <p className="pro-note">Verified amounts are included in submitted totals. Security counts entries separately.</p>
         </section>}
         {showChiller && <section className="pro-card" aria-label="Chiller sales"><h2>Chiller</h2>{data.sections?.chiller === false && <p className="pro-note">Source not connected yet.</p>}<NumberCard label={data.chiller.receipt_match_only ? "Matched receipt sales" : "Confirmed sales"} metric={data.chiller.sales} currency />{data.chiller.receipt_match_only ? <><div className="pro-pending">Matched receipts: <strong>{data.chiller.matched_receipts ? display(data.chiller.matched_receipts) : "—"}</strong></div><p className="pro-note">Sales matched to posted receipts. Not the full day’s total or bank balance.</p></> : <div className="pro-pending">Pending records: <strong>{display(data.chiller.pending)}</strong><Status metric={data.chiller.pending} recorded /></div>}</section>}
-        {showIceCream && <section className="pro-card" aria-label="Ice cream sales"><h2>Ice cream</h2>{data.sections?.ice_cream === false && <p className="pro-note">Source not connected yet.</p>}<NumberCard label="Confirmed sales" metric={data.ice_cream.sales} currency /><div className="pro-pending">Pending records: <strong>{display(data.ice_cream.pending)}</strong><Status metric={data.ice_cream.pending} recorded /></div></section>}
+        {showIceCream && <section className="pro-card" aria-label="Ice cream sales"><h2>Ice cream</h2>{data.sections?.ice_cream === false && <p className="pro-note">Source not connected yet.</p>}<NumberCard label={data.ice_cream.manual_cash_only ? "Reviewed cash receipts" : "Confirmed sales"} metric={data.ice_cream.sales} currency />{data.ice_cream.manual_cash_only ? <><div className="pro-pending">Receipts reviewed: <strong>{data.ice_cream.reviewed_receipts ? display(data.ice_cream.reviewed_receipts) : "—"}</strong></div><p className="pro-note">Recorded manual Ice Cream cash receipts only. Not total Ice Cream sales or the Café drawer balance.</p></> : <div className="pro-pending">Pending records: <strong>{display(data.ice_cream.pending)}</strong><Status metric={data.ice_cream.pending} recorded /></div>}</section>}
       </div>
       <p className="pro-note">Read-only · Philippine time · A dash means the figure is not verified or unavailable.</p>
     </div>
