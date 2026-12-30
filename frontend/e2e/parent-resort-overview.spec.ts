@@ -40,7 +40,7 @@ for (const size of [{width: 1536, height: 864}, {width: 768, height: 1024}, {wid
     await expect(page.getByRole('row', {name: /Bank/})).toBeVisible();
     await expect(page.getByText('Out of date', {exact: false})).toBeVisible();
     await expect(page.getByRole('button', {name:'Sign out'})).toBeVisible();
-    await expect(page.getByRole('button')).toHaveCount(1);
+    await expect(page.getByRole('button')).toHaveText(['Refresh overview', 'Sign out']);
     await expect(page.getByRole('link')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
     await page.screenshot({path:'test-results/ui-audit/parent-overview-fictional-' + size.width + '.png', fullPage:true});
