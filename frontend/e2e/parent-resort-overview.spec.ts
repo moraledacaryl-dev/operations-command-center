@@ -46,3 +46,23 @@ for (const size of [{width: 1536, height: 864}, {width: 768, height: 1024}, {wid
     await page.screenshot({path:'test-results/ui-audit/parent-overview-fictional-' + size.width + '.png', fullPage:true});
   });
 }
+
+
+test('matched Chiller receipts are not presented as complete daily sales', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(() => localStorage.setItem('cc_user', JSON.stringify({id:21,role:'resort_viewer'})));
+  await page.route('**/api/parent-resort-overview', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify({...fixture,chiller:{
+      sales:current(5000),pending:unavailable,receipt_match_only:true,matched_receipts:current(2),
+    }}),
+  }));
+  await page.goto('/resort-overview');
+  const card=page.getByRole('region',{name:'Chiller sales'});
+  await expect(card.getByText('Matched receipt sales')).toBeVisible();
+  await expect(card.getByText('₱50.00')).toBeVisible();
+  await expect(card.getByText('Matched receipts:')).toContainText('2');
+  await expect(card.getByText('Not the full day’s total or bank balance.',{exact:false})).toBeVisible();
+  await expect(card.getByText('Confirmed sales')).toHaveCount(0);
+  await expect(card.getByText('Pending records:')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

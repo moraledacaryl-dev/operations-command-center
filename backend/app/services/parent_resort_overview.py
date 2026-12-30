@@ -290,6 +290,12 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
         pool_methods[method] = {"submitted": submitted, "verified": verified, "admissions": ages}
     registry = _registry_projection(room_registry, now)
     total = registry["mapped"] if registry and registry["complete"] else _measure(room_units, "physical_room_count", "verified_physical_room_registry", now)
+    matched_chiller = isinstance(chiller, dict) and chiller.get("coverage") == "matched_chiller_ledger_receipts"
+    chiller_sales = (_money(chiller, "matched_ledger_centavos", "matched_chiller_ledger_receipts", now)
+                     if matched_chiller else _money(chiller, "confirmed_sales_centavos", "complete_chiller_sales", now))
+    chiller_receipts = _measure(chiller, "matched_receipt_count", "matched_chiller_ledger_receipts", now, maximum=1000)
+    if matched_chiller and chiller_sales["value"] is not None and (chiller_receipts["value"] is None or chiller_receipts["value"] < 1):
+        chiller_sales = _empty()
     return {
         "business_date": now.astimezone(ZONE).date().isoformat(),
         "rooms": {
@@ -309,8 +315,10 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
             "pending": pending,
         },
         "chiller": {
-            "sales": _money(chiller, "confirmed_sales_centavos", "complete_chiller_sales", now),
+            "sales": chiller_sales,
             "pending": _measure(chiller, "pending_sale_count", "complete_chiller_sales", now),
+            "receipt_match_only": matched_chiller,
+            "matched_receipts": chiller_receipts,
         },
         "ice_cream": {
             "sales": _money(ice_cream, "confirmed_sales_centavos", "complete_ice_cream_sales", now),
