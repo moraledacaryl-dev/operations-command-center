@@ -60,6 +60,7 @@ def _projection(data, pin):
         return None
     return {k: data[k] for k in ('property_id', 'business_date', 'observed_at', 'coverage', 'currency')} | {
         'matched_ledger_centavos': total, 'matched_receipt_count': count,
+        'matched_tenders': tenders,
     }
 
 

@@ -88,3 +88,27 @@ test('reviewed Ice Cream cash receipts stay separate from Chiller and Café tota
   await expect(page.getByRole('region',{name:'Chiller sales'}).getByText('₱50.00')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+
+test('Chiller preserves matched cash/GCash separately without inventing zero', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(() => localStorage.setItem('cc_user', JSON.stringify({id:21,role:'resort_viewer'})));
+  await page.route('**/api/parent-resort-overview', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify({...fixture,chiller:{
+      sales:current(0),pending:unavailable,receipt_match_only:true,matched_receipts:current(1),
+      matched_tenders:{cash:{sales:current(0),matched_receipts:current(1)},
+        gcash:{sales:unavailable,matched_receipts:unavailable}},
+    }}),
+  }));
+  await page.goto('/resort-overview');
+  const card=page.getByRole('region',{name:'Chiller sales'});
+  const cash=card.locator('.pro-tender-grid .pro-number').filter({has:page.getByText('Cash',{exact:true})});
+  const gcash=card.locator('.pro-tender-grid .pro-number').filter({has:page.getByText('GCash',{exact:true})});
+  await expect(cash.getByText('₱0.00',{exact:true})).toBeVisible();
+  await expect(cash.getByText('Matched receipts: 1')).toBeVisible();
+  await expect(gcash.getByText('Not available')).toBeVisible();
+  await expect(gcash.getByText('₱0.00')).toHaveCount(0);
+  await expect(card.getByText('Not the full day’s total or bank balance.',{exact:false})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({path:'test-results/ui-audit/parent-chiller-tenders-mobile.png',fullPage:true});
+});

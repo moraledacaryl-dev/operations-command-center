@@ -60,6 +60,8 @@ def test_real_parent_endpoint_reads_only_exact_aggregate(workspace, configured_c
     assert KEY not in response.text and 'scope_revision' not in response.text and 'refund_id' not in response.text
     assert data['chiller']['sales']['value'] == 5000
     assert data['chiller']['matched_receipts']['value'] == 2
+    assert {method: (m['sales']['value'], m['matched_receipts']['value'])
+            for method, m in data['chiller']['matched_tenders'].items()} == {'cash': (2500, 1), 'gcash': (2500, 1)}
     assert data['chiller']['pending']['value'] is None
     assert data['chiller']['receipt_match_only'] is True
     assert data['ice_cream']['sales']['value'] is None
@@ -90,6 +92,10 @@ def test_unavailable_source_never_invents_sale_value(workspace, configured_chill
     result = client.get(PATH).json()
     assert result['chiller']['sales']['value'] is None
     assert result['chiller']['sales']['state'] == state
+    tenders = result['chiller']['matched_tenders']
+    if tenders is not None:
+        assert all(group['sales']['value'] is None and group['matched_receipts']['value'] is None
+                   for group in tenders.values())
 
 
 def test_matching_fully_refunded_receipt_can_show_zero_without_invented_pending(workspace, configured_chiller, monkeypatch):
@@ -101,6 +107,11 @@ def test_matching_fully_refunded_receipt_can_show_zero_without_invented_pending(
     result = client.get(PATH).json()['chiller']
     assert result['sales']['value'] == 0 and result['matched_receipts']['value'] == 1
     assert result['pending']['value'] is None and result['receipt_match_only']
+    assert result['matched_tenders']['cash']['sales']['value'] == 0
+    assert result['matched_tenders']['cash']['matched_receipts']['value'] == 1
+    assert result['matched_tenders']['gcash']['sales']['state'] == 'unavailable'
+    assert result['matched_tenders']['gcash']['sales']['value'] is None
+    assert result['matched_tenders']['gcash']['matched_receipts']['value'] is None
 
 
 def test_duplicate_key_or_bad_response_cache_policy_is_unavailable(monkeypatch):
@@ -112,3 +123,17 @@ def test_duplicate_key_or_bad_response_cache_policy_is_unavailable(monkeypatch):
     monkeypatch.setattr(source.httpx, 'Client', lambda **kwargs: original(transport=httpx.MockTransport(fake), **kwargs))
     with pytest.raises(ValueError):
         source._fetch(key)
+
+
+def test_chiller_tender_sum_mismatch_invalidates_entire_projected_source(configured_chiller):
+    from app.services.parent_resort_overview import overview_projection
+    projected = source._projection(aggregate(), PIN)
+    assert projected['matched_ledger_centavos'] == 5000
+    for change in ({'matched_ledger_centavos': 5001},
+                   {'matched_receipt_count': 3},
+                   {'matched_tenders': {'cash': None, 'gcash': None}},
+                   {'matched_tenders': {'cash': {'receipt_count': True, 'ledger_net_centavos': 5000}, 'gcash': None}}):
+        result = overview_projection(now=NOW, chiller={**projected, **change})['chiller']
+        assert result['sales']['value'] is None
+        assert result['matched_receipts']['value'] is None
+        assert result['matched_tenders'] is None

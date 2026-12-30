@@ -115,6 +115,12 @@ def parent_pool_payments():
         "ROOM_USAGE_COMMAND_KEY", "OPERATIONS_DELIVERY_COMMAND_KEY",
         "INVENTORY_DELIVERY_ROSTER_KEY", "INVENTORY_STAFF_PURCHASE_REVIEW_KEY",
     )}
+    # The sibling Chiller and Ice Cream sources require separate keys.
+    # Also reject future direct integration credentials rather than relying solely
+    # on the older static enumeration.
+    other_keys.update(value.strip() for name, value in os.environ.items()
+                      if name != "PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY"
+                      and name.endswith(("_KEY", "_SECRET", "_TOKEN", "_PASSWORD")))
     try:
         source_keys = json.loads(os.getenv("INTEGRATION_API_KEYS_JSON", "") or "{}", object_pairs_hook=_unique_fields)
         if not isinstance(source_keys, dict):
