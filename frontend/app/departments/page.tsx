@@ -79,7 +79,8 @@ function sortRows(rows: Entity[]) {
 }
 
 function WorkspaceCard({ item, kind, compact = false }: { item: Entity; kind: string; compact?: boolean }) {
-  const href = destination(kind);
+  const id = Number(item.id);
+  const href = kind === 'Shift' && Number.isSafeInteger(id) && id > 0 ? `/shift?note=${id}` : destination(kind);
   const detail = detailFor(item);
   const date = dateFor(item);
   const icons: Record<string, IconName> = { Tasks: 'tasks', Projects: 'projects', Requests: 'request', Shift: 'shift', Talk: 'shift', Docs: 'review', Routine: 'check', People: 'guests' };
@@ -208,7 +209,7 @@ export default function DepartmentsPage() {
         <WorkspaceSection title="Requests" href="/requests"><div className={styles.stack}>{activeRequests.length ? activeRequests.slice(0, 3).map(item => <WorkspaceCard key={item.id} item={item} kind="Requests" compact />) : <div className="empty">No active requests.</div>}</div></WorkspaceSection>
       </div>
       <div className={styles.sideColumn}>
-        <WorkspaceSection title="Shift handover" href="/shift"><div className={styles.stack}>{handover.length ? handover.slice(0, 3).map(item => <WorkspaceCard key={item.id} item={item} kind="Shift" compact />) : <div className="empty">No open handover notes.</div>}</div></WorkspaceSection>
+        <WorkspaceSection title="Shift handover" href="/shift"><div className={styles.stack}>{handover.length ? handover.slice(0, 3).map(item => <WorkspaceCard key={item.id} item={item} kind={Array.isArray(workspace?.shift) ? "Shift" : "Talk"} compact />) : <div className="empty">No open handover notes.</div>}</div></WorkspaceSection>
         <WorkspaceSection title="Your team"><div className={styles.peopleGrid}>{people.length ? people.slice(0, 6).map(person => <div className={styles.person} key={person.id}><div>{text(person.name).split(' ').map(word => word[0]).slice(0, 2).join('').toUpperCase()}</div><span><strong>{person.name}</strong><small>{person.role || 'Team member'}</small></span></div>) : <div className="empty">No team members.</div>}</div>{people.length > 6 ? <button className={styles.textButton} onClick={() => setTab('People')}>View all {people.length} people <Icon name="arrow" /></button> : null}</WorkspaceSection>
         <section className={styles.resources}><h2>Team essentials</h2><button onClick={() => setTab('Routine')}><span className={styles.resourceIcon}><Icon name="check" /></span><span><strong>Routines</strong><small>{routines.length} recurring checklists</small></span><Icon name="arrow" /></button><button onClick={() => setTab('Docs')}><span className={styles.resourceIcon}><Icon name="review" /></span><span><strong>Existing team notes</strong><small>{docs.length} team resources</small></span><Icon name="arrow" /></button></section>
       </div>

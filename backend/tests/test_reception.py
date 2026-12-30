@@ -614,3 +614,42 @@ def test_booking_mirror_list_route_named_identity_only(workspace, monkeypatch):
     assert "accounting_folio_balance_php" not in row
     assert "accounting_booking_ref" not in row
     assert "beds24_booking_id" not in row
+
+
+def test_handover_exact_note_actor_version_and_replay(workspace):
+    client, session = workspace
+    headers = {"Origin": ORIGIN}
+    with session() as db:
+        for user_id in (1, 2):
+            db.get(models.User, user_id).role = "lead"
+        note_id = db.query(models.ShiftNote.id).filter_by(title="Reception handover").scalar()
+        db.commit()
+
+    sign_in(client, 1)
+    assert client.get("/api/reception").json()["handover"]["id"] == note_id
+    detail = client.get(f"/api/shift-notes/{note_id}").json()
+    assert "acknowledge" in detail["allowed_actions"]
+    first = {"note": "Fictional review", "expected_actor_id": 1, "expected_updated_at": detail["updated_at"]}
+    path = f"/api/workflow/shift-notes/{note_id}/acknowledge"
+    assert client.post(path, json={"expected_actor_id": 1}, headers=headers).status_code == 422
+    result = client.post(path, json=first, headers=headers)
+    assert result.status_code == 200, result.text
+    assert result.json()["status"] == "Seen" and result.json()["seen_by_id"] == 1
+    assert client.post(path, json=first, headers=headers).status_code == 409
+
+    assert client.post("/api/auth/logout", headers=headers).status_code == 200
+    sign_in(client, 2)
+    next_path = f"/api/workflow/shift-notes/{note_id}/follow-up-seen"
+    fresh = client.get(f"/api/shift-notes/{note_id}").json()
+    assert "follow-up-seen" in fresh["allowed_actions"]
+    assert client.post(next_path, json={**first, "expected_updated_at": fresh["updated_at"]}, headers=headers).status_code == 409
+    assert client.post(next_path, json={**first, "expected_actor_id": 2}, headers=headers).status_code == 409
+    with session() as db:
+        row = db.get(models.ShiftNote, note_id)
+        assert row.status == "Seen" and row.seen_by_id == 1
+        assert db.query(models.ActivityLog).filter_by(entity_type="shift-notes", entity_id=note_id, action="acknowledge").count() == 1
+
+    assert client.post("/api/auth/logout", headers=headers).status_code == 200
+    sign_in(client, 3)
+    assert client.get(f"/api/shift-notes/{note_id}").status_code == 403
+    assert client.post(next_path, json={**first, "expected_actor_id": 3, "expected_updated_at": fresh["updated_at"]}, headers=headers).status_code == 403

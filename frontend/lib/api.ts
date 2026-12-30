@@ -227,6 +227,7 @@ export const api = {
     return items;
   },
   get: (resource: string, id: number) => request<Entity>(`/${resource}/${id}`),
+  createShiftNote: (actorId: number, data: Entity) => request<Entity>('/shift-notes', { method: 'POST', headers: { 'X-Shift-Actor': String(actorId) }, body: JSON.stringify(data) }),
   create: (resource: string, data: Entity) => request<Entity>(`/${resource}`, { method: 'POST', body: JSON.stringify(data) }),
   update: (resource: string, id: number, data: Entity) => request<Entity>(`/${resource}/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   status: (resource: string, id: number, status: string, note?: string) => request<Entity>(`/${resource}/${id}/status`, { method: 'POST', body: JSON.stringify({ status, note }) }),
