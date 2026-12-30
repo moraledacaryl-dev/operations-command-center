@@ -159,3 +159,57 @@ test('authoritative same-day six-room proof, genuine zero and stale Last updated
   await expect(rooms.getByText('Booking details unavailable.',{exact:true})).toBeVisible();
   for(const name of ['Pool','Chiller','Ice cream']) await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
 });
+
+test('a parent can retry a failed refresh without another open event or stale room names', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('cc_user', JSON.stringify({ id: 21, role: 'resort_viewer' })));
+  const opens: (string | undefined)[] = [];
+  let status = 503;
+  await page.route('**/api/parent-resort-overview', route => {
+    opens.push(route.request().headers()['x-parent-overview-open']);
+    return route.fulfill({ status, json: status !== 200 ? {} : {
+      ...sample, rooms: { ...sample.rooms, registry: {
+        ...sample.rooms.registry!, mapped: { ...number, value: 1 }, complete: true, names: ['Fictional Bay'],
+        booked: { ...number, value: 1 }, booked_names: ['Fictional Bay'],
+      } },
+    } });
+  });
+  await page.goto('/resort-overview');
+  await expect(page.getByText(/Overview unavailable/)).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Try again', exact: true });
+  await expect(retry).toBeVisible({ timeout: 2000 });
+  status = 200;
+  await retry.click();
+  await expect(page.getByText('Fictional Bay')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  status = 503;
+  await page.getByRole('button', { name: 'Refresh overview' }).click();
+  await expect(retry).toBeVisible();
+  await expect(page.getByText('Fictional Bay')).toHaveCount(0);
+  status = 403;
+  await retry.click();
+  await expect(page.getByText(/This account cannot view/)).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Refresh overview' })).toHaveCount(0);
+  expect(opens).toEqual(['true', undefined, undefined, undefined]);
+});
+
+test('a stalled tablet refresh times out before the next poll and can recover', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem('cc_user', JSON.stringify({ id: 21, role: 'resort_viewer' })));
+  let requests = 0;
+  await page.route('**/api/parent-resort-overview', route => {
+    requests++;
+    if (requests === 2) return;
+    return route.fulfill({ json: sample });
+  });
+  await page.goto('/resort-overview');
+  const refresh = page.getByRole('button', { name: 'Refresh overview' });
+  await refresh.click();
+  await expect.poll(() => requests).toBe(2);
+  await page.clock.fastForward(16_000);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(refresh).toBeVisible();
+  expect(requests).toBe(3);
+});
