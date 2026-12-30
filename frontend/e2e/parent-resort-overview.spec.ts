@@ -66,3 +66,25 @@ test('matched Chiller receipts are not presented as complete daily sales', async
   await expect(card.getByText('Pending records:')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+
+test('reviewed Ice Cream cash receipts stay separate from Chiller and Café totals', async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(() => localStorage.setItem('cc_user', JSON.stringify({id:21,role:'resort_viewer'})));
+  await page.route('**/api/parent-resort-overview', route => route.fulfill({
+    status:200,contentType:'application/json',body:JSON.stringify({...fixture,
+      chiller:{sales:current(5000),pending:unavailable,receipt_match_only:true,matched_receipts:current(2)},
+      ice_cream:{sales:current(7450),pending:unavailable,manual_cash_only:true,reviewed_receipts:current(2)},
+    }),
+  }));
+  await page.goto('/resort-overview');
+  const card=page.getByRole('region',{name:'Ice cream sales'});
+  await expect(card.getByText('Reviewed cash receipts')).toBeVisible();
+  await expect(card.getByText('₱74.50')).toBeVisible();
+  await expect(card.getByText('Receipts reviewed:')).toContainText('2');
+  await expect(card.getByText('Not total Ice Cream sales or the Café drawer balance.',{exact:false})).toBeVisible();
+  await expect(card.getByText('Confirmed sales')).toHaveCount(0);
+  await expect(card.getByText('Pending records:')).toHaveCount(0);
+  await expect(page.getByRole('region',{name:'Chiller sales'}).getByText('₱50.00')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
