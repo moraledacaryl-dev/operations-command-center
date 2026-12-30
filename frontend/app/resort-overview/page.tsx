@@ -10,6 +10,7 @@ export default function ResortOverviewPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable' | 'denied'>('loading');
   const [signoutError, setSignoutError] = useState(false);
   const request = useRef<AbortController | null>(null);
+  const refreshNow = useRef<() => void>(() => {});
   const signingOut = useRef(false);
   useEffect(() => {
     let disposed = false;
@@ -23,6 +24,11 @@ export default function ResortOverviewPage() {
       if (document.hidden || disposed || signingOut.current) return;
       const controller = new AbortController();
       request.current = controller;
+      const timeout = window.setTimeout(() => {
+        if (controller.signal.aborted || disposed) return;
+        controller.abort();
+        setStatus('unavailable');
+      }, 15_000);
       try {
         const response = await fetch(API_BASE + '/parent-resort-overview', {
           cache: 'no-store', credentials: 'same-origin', signal: controller.signal,
@@ -36,11 +42,14 @@ export default function ResortOverviewPage() {
         if (!controller.signal.aborted && !disposed) { setData(payload); setStatus('ready'); }
       } catch {
         if (!controller.signal.aborted && !disposed) setStatus('unavailable');
+      } finally {
+        window.clearTimeout(timeout);
       }
     }
     const refresh = () => { if (!document.hidden) void load(false); else clear(); };
     const reopened = () => { if (!document.hidden) void load(true); else clear(); };
     const restored = (event: PageTransitionEvent) => { if (event.persisted) reopened(); };
+    refreshNow.current = refresh;
     void load(true);
     const timer = window.setInterval(refresh, 60_000);
     document.addEventListener('visibilitychange', reopened);
@@ -72,7 +81,8 @@ export default function ResortOverviewPage() {
     }
   }
   return <>
-    <header style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 24px', background: '#f3f7f4' }}>
+    <header style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap', padding: '12px 24px', background: '#f3f7f4' }}>
+      {status === 'ready' && <button type="button" className="btn secondary" onClick={() => refreshNow.current()}>Refresh overview</button>}
       <button type="button" className="btn secondary" onClick={() => void signOut()}>Sign out</button>
     </header>
     {signoutError && <p role="alert">Could not sign out. Please try again.</p>}
@@ -80,6 +90,8 @@ export default function ResortOverviewPage() {
       <main className="login-screen"><section className="login-card"><h1>Resort overview</h1>
         <p role="status">{status === 'denied' ? 'This account cannot view the resort overview.' :
           status === 'unavailable' ? 'Overview unavailable. Please try again shortly.' : 'Loading overview…'}</p>
+        {status === 'unavailable' && !signoutError &&
+          <button type="button" className="btn" onClick={() => refreshNow.current()}>Try again</button>}
       </section></main>}
   </>;
 }

@@ -171,11 +171,13 @@ export default function PoolAdmissionsPage() {
   const busyRef = useRef(false);
   const [error, setError] = useState('');
   const [blocked, setBlocked] = useState(true);
+  const [checking, setChecking] = useState(true);
   const dateRef = useRef('');
   const same = useCallback(() => expected.current !== null && currentId() === expected.current, []);
   const cancelReads = useCallback(() => { ++generation.current; }, []);
   const invalidate = useCallback(() => {
     cancelReads();
+    setChecking(false);
     setCurrent(null); setReview([]); setBlocked(true);
     setError('Account changed. Reopen Pool Count under your own login.');
   }, [cancelReads]);
@@ -184,6 +186,7 @@ export default function PoolAdmissionsPage() {
     setBlocked(true);
     if (!same()) { invalidate(); return; }
     if (document.hidden) { setCurrent(null); setReview([]); return; }
+    setChecking(true);
     try {
       const data = await request<Current>(`?expected_account_id=${expected.current}`);
       if (attempt !== generation.current) return;
@@ -203,12 +206,15 @@ export default function PoolAdmissionsPage() {
     } catch (e) {
       if (attempt !== generation.current) return;
       setCurrent(null); setReview([]); setError((e as Error).message);
+    } finally {
+      if (attempt === generation.current) setChecking(false);
     }
   }, [same, invalidate]);
 
   useEffect(() => {
     expected.current = currentId();
     if (!expected.current) {
+      setChecking(false);
       setError('Sign in to Operations and reopen Pool Count.');
       return;
     }
@@ -254,8 +260,9 @@ export default function PoolAdmissionsPage() {
   }
   return <main className={styles.page}>
     <header className={styles.row}><div><p className={styles.kicker}>Hidden Oasis</p><h1>Pool Count</h1></div><Link href="/">Back to Operations</Link></header>
-    {error && <p role="alert" className={styles.notice}>{error}</p>}
-    {!current && <div className={styles.row}><Link href="/login">Sign in</Link><button type="button" disabled={!same() || busy} onClick={() => void refresh()}>Check again</button></div>}
+    {checking && <p role="status">Checking pool count…</p>}
+    {error && !checking && <p role="alert" className={styles.notice}>{error}</p>}
+    {!current && !checking && <div className={styles.row}><Link href="/login">Sign in</Link><button type="button" disabled={!same() || busy} onClick={() => void refresh()}>Check again</button></div>}
     {current && <p className={styles.muted}>{current.name} · {current.role === 'owner' ? 'Owner review' : current.role === 'security' ? 'Security' : 'Reception'}</p>}
     {pending && same() && <section className={styles.card}>
       <p>Entry not yet confirmed. Retry the exact entry, or refresh and check the recorded total before entering anything else.</p>
