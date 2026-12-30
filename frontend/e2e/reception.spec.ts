@@ -886,3 +886,53 @@ test('known rooms and guests render from the partial Accounting mirror and disap
   await expect(page.getByText('Known Accounting bookings · partial schedule')).toHaveCount(0);
   await expect(page.getByText('Reported arrivals',{exact:true})).toBeVisible();
 });
+
+test('tablet keeps the focused Beds24 booking through a list refresh without retargeting a removed guest', async ({ page }) => {
+  const data = await fixture(page);
+  await page.setViewportSize({ width: 820, height: 1024 });
+  await page.clock.setFixedTime(new Date('2026-12-22T00:42:00Z'));
+  const showBookings = (ids: string[]) => data.setRoomMirrorList({
+    coverage: 'partial_booking_mirror', complete_manifest_verified: false,
+    business_date: '2026-12-22', fetched_at: '2026-12-22T00:41:58Z',
+    rows: ids.map(id => ({
+      guest_name: 'Practice guest ' + id, room_name: 'Sample suite', unit_name: null,
+      arrival: '2026-12-22', departure: '2026-12-23', schedule: 'arrival',
+      guest_count: 1, mirrored_at: '2026-12-22T00:41:00Z', mirrored_balance_php: null,
+      accounting_booking_ref: 'BOOK-' + id, accounting_status: 'confirmed',
+      accounting_folio_balance_php: null, beds24_booking_id: id,
+    })),
+  });
+  const guest = (id: string) => page.getByRole('link', { name: 'Open Beds24 booking for Practice guest ' + id });
+  showBookings(['101', '102', '103']);
+  await page.goto('/reception');
+  await page.getByRole('button', { name: 'View known rooms & guests (3)' }).click();
+  await page.keyboard.press('Tab');
+  await expect(guest('101')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(guest('102')).toBeFocused();
+
+  // Reception re-reads the list on return from another tab.
+  showBookings(['102', '103']);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(guest('101')).toHaveCount(0);
+  await expect(guest('102')).toBeFocused();
+  await expect(guest('102')).toHaveAttribute('href', 'https://beds24.com/control2.php?ajax=bookedit&id=102&tab=1');
+  await expect(guest('102')).toBeInViewport();
+  // Intercept the new tab locally. Never contact the provider in this test.
+  await page.context().route('https://beds24.com/**', route => route.fulfill({ contentType: 'text/plain', body: 'Practice detail' }));
+  const opened = page.context().waitForEvent('page');
+  await page.keyboard.press('Enter');
+  const detail = await opened;
+  await expect(detail).toHaveURL('https://beds24.com/control2.php?ajax=bookedit&id=102&tab=1');
+  await expect(detail.getByText('Practice detail')).toBeVisible();
+  await detail.close();
+  await page.bringToFront();
+  await expect(guest('102')).toBeFocused();
+  showBookings(['103']);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(guest('102')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close details', exact: true })).toBeFocused();
+  await expect(guest('103')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'View known rooms & guests (1)' })).toBeFocused();
+});
