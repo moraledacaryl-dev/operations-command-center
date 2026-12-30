@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
@@ -11,21 +12,33 @@ import httpx
 from ..clock import utc_now
 from ..models import User
 from .reception_source_identity import canonical_staff_id
+from .reception_room_state_coverage import project_room_state
 
 PATH = "/api/integrations/reception/booking-mirror-list"
 HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 
 
+def _unique_fields(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError('Duplicate source field')
+    return data
+
+
 def _fetch(url: str, key: str):
+    deadline = time.monotonic() + 2
     with httpx.Client(timeout=2.0, follow_redirects=False, trust_env=False) as client:
         with client.stream("GET", url, headers={"X-Reception-Booking-Key": key}) as response:
             response.raise_for_status()
+            if (response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json"
+                    or "no-store" not in response.headers.get("Cache-Control", "").lower()):
+                raise ValueError("Wrong private source response")
             body = bytearray()
             for chunk in response.iter_bytes():
                 body.extend(chunk)
-                if len(body) > 131072:
+                if len(body) > 131072 or time.monotonic() > deadline:
                     raise ValueError("Response too large")
-            return json.loads(body)
+            return json.loads(body, object_pairs_hook=_unique_fields)
 
 
 def _time(value, now):
@@ -58,10 +71,10 @@ def booking_mirror_list(db, user_id: int):
                                                  User.is_active.is_(True)).scalar() == user_id
     if not (staff_allowed or owner_allowed):
         return None
-    return _read_booking_mirror()
+    return _read_booking_mirror(include_room_state=True)
 
 
-def _read_booking_mirror():
+def _read_booking_mirror(*, include_room_state=False):
     """Server-internal, caller must establish its own named viewer grant."""
     property_id = os.getenv("RECEPTION_ACCOUNTING_BOOKING_MIRROR_PROPERTY_ID", "").strip()
     if not re.fullmatch(r"[1-9][0-9]{0,19}", property_id):
@@ -140,7 +153,13 @@ def _read_booking_mirror():
                         if isinstance(booking_id, str) and re.fullmatch(r'[1-9][0-9]{0,19}', booking_id):
                             sanitized['beds24_booking_id'] = booking_id
             result.append(sanitized)
-        return {"coverage": "partial_booking_mirror", "complete_manifest_verified": False, "business_date": today,
-                "fetched_at": now.isoformat(), "rows": result}
+        output = {"coverage": "partial_booking_mirror", "complete_manifest_verified": False, "business_date": today,
+                  "fetched_at": now.isoformat(), "rows": result}
+        if include_room_state:
+            # Optional, strictly partial. Invalid/missing extension never hides
+            # otherwise usable Reception bookings. Parent readers omit it.
+            output["room_state_coverage"] = project_room_state(data.get("room_state_coverage"),
+                property_id=property_id, business_date=today, retrieved_at=retrieved, now=now)
+        return output
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError, KeyError, UnicodeError, OverflowError):
         return None

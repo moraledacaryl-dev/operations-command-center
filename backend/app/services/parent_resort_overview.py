@@ -290,6 +290,19 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
         pool_methods[method] = {"submitted": submitted, "verified": verified, "admissions": ages}
     registry = _registry_projection(room_registry, now)
     total = registry["mapped"] if registry and registry["complete"] else _measure(room_units, "physical_room_count", "verified_physical_room_registry", now)
+    matched_chiller = isinstance(chiller, dict) and chiller.get("coverage") == "matched_chiller_ledger_receipts"
+    chiller_sales = (_money(chiller, "matched_ledger_centavos", "matched_chiller_ledger_receipts", now)
+                     if matched_chiller else _money(chiller, "confirmed_sales_centavos", "complete_chiller_sales", now))
+    chiller_receipts = _measure(chiller, "matched_receipt_count", "matched_chiller_ledger_receipts", now, maximum=1000)
+    if matched_chiller and chiller_sales["value"] is not None and (chiller_receipts["value"] is None or chiller_receipts["value"] < 1):
+        chiller_sales = _empty()
+    manual_ice_cream = isinstance(ice_cream, dict) and ice_cream.get("coverage") == "reviewed_ice_cream_manual_cash_receipts"
+    ice_cream_cash = (_money(ice_cream, "recorded_cash_centavos", "reviewed_ice_cream_manual_cash_receipts", now)
+                      if manual_ice_cream else _money(ice_cream, "confirmed_sales_centavos", "complete_ice_cream_sales", now))
+    reviewed_ice_cream = _measure(ice_cream, "receipt_count", "reviewed_ice_cream_manual_cash_receipts", now, maximum=1000)
+    if manual_ice_cream and ice_cream_cash["value"] is not None and (
+            reviewed_ice_cream["value"] is None or not 0 < reviewed_ice_cream["value"] <= ice_cream_cash["value"]):
+        ice_cream_cash, reviewed_ice_cream = _empty(), _empty()
     return {
         "business_date": now.astimezone(ZONE).date().isoformat(),
         "rooms": {
@@ -309,11 +322,15 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
             "pending": pending,
         },
         "chiller": {
-            "sales": _money(chiller, "confirmed_sales_centavos", "complete_chiller_sales", now),
+            "sales": chiller_sales,
             "pending": _measure(chiller, "pending_sale_count", "complete_chiller_sales", now),
+            "receipt_match_only": matched_chiller,
+            "matched_receipts": chiller_receipts,
         },
         "ice_cream": {
-            "sales": _money(ice_cream, "confirmed_sales_centavos", "complete_ice_cream_sales", now),
+            "sales": ice_cream_cash,
             "pending": _measure(ice_cream, "pending_sale_count", "complete_ice_cream_sales", now),
+            "manual_cash_only": manual_ice_cream,
+            "reviewed_receipts": reviewed_ice_cream,
         },
     }

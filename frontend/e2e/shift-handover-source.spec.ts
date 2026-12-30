@@ -6,7 +6,7 @@ const lead = { id: 19, name: 'Fictional Housekeeper Lead', role: 'lead', departm
   primary_department_id: 8, capabilities: { view_all_operations: false, manage_department: true } };
 const staff = { ...lead, id: 20, role: 'staff', capabilities: { view_all_operations: false, manage_department: false } };
 
-async function fixture(page: Page, user = lead) {
+async function fixture(page: Page, user = lead, confirmAcknowledgement = false) {
   const lessons = availableTrainingLessons(user.capabilities, user.departments).map(lesson => lesson.id);
   await page.addInitScript(({ user, lessons }) => {
     localStorage.setItem('cc_user', JSON.stringify(user));
@@ -24,6 +24,8 @@ async function fixture(page: Page, user = lead) {
   let deniedReads = 0;
   await page.route('**/api/**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname;
+    if (path === '/api/dashboard') return route.fulfill({ json: { counts: {}, previous_shift: [current] } });
+    if (path === '/api/my-work') return route.fulfill({ json: { groups: {} } });
     if (path === '/api/auth/me') return route.fulfill({ json: user });
     if (path === '/api/training-transfer/profile') return route.fulfill({ status: 404, json: {} });
     if (path === '/api/departments/8/workspace') return route.fulfill({ json: {
@@ -36,6 +38,7 @@ async function fixture(page: Page, user = lead) {
       writes.push({ path, body: request.postDataJSON() });
       if (path.endsWith('/acknowledge')) {
         current = { ...current, status: 'Seen', updated_at: '2026-12-29T01:01:00Z', allowed_actions: ['follow-up-seen'] };
+        if (confirmAcknowledgement) return route.fulfill({ json: { ...current, seen_by_id: user.id, seen_at: current.updated_at } });
         // The state committed but the response was lost. The UI must not retry it.
         return route.abort('failed');
       }
@@ -92,4 +95,62 @@ test('mobile staff sees only scoped read-only handover and invalid links do not 
   await page.goto('/shift?note=1e2');
   await expect(page.getByRole('alert').filter({ hasText: 'This handover link is invalid' })).toBeVisible();
   expect(data.writes).toEqual([]);
+});
+
+test('Today retains acknowledged work on tablet and holds an unchanged carry-forward response', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1024 });
+  const data = await fixture(page);
+  await page.goto('/shift?note=41');
+  await page.getByRole('button', { name: 'Acknowledge' }).click();
+  await expect(page.getByText(/Update not confirmed/)).toBeVisible();
+  await page.goto('/');
+  const row = page.getByRole('link', { name: /Fictional handover/ });
+  await expect(row).toHaveAttribute('href', '/shift?note=41');
+  await expect(row).toContainText('Seen · still open');
+  await expect(row).toContainText('9:01');
+  await expect(page.getByText('No items need attention.')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await row.click();
+  const drawer = page.getByRole('dialog');
+  let attempts = 0;
+  await page.route('**/api/workflow/shift-notes/41/follow-up-seen', route => {
+    attempts++;
+    expect(route.request().postDataJSON()).toEqual({ expected_actor_id: 19, expected_updated_at: '2026-12-29T01:01:00Z', note: null });
+    return route.fulfill({ json: { id: 41, department_id: 8, status: 'Follow', updated_at: '2026-12-29T01:01:00Z' } });
+  });
+  const carry = drawer.getByRole('button', { name: 'Carry forward' });
+  await carry.click();
+  await expect(carry).toBeDisabled();
+  await expect(drawer.getByText(/Update not confirmed/)).toBeVisible();
+  await drawer.getByRole('button', { name: 'Refresh handover' }).click();
+  await expect(carry).toBeEnabled();
+  expect(attempts).toBe(1);
+  expect(data.writes).toHaveLength(1);
+});
+
+test('missing handovers never look clear on mobile and refresh restores the read-only link', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const data = await fixture(page, staff);
+  await page.route('**/api/dashboard*', route => route.fulfill({ json: { counts: {} } }), { times: 1 });
+  await page.goto('/');
+  await expect(page.getByText(/Couldn’t load this section/)).toBeVisible();
+  await expect(page.getByText('No handover notes')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Refresh overview' }).click();
+  const link = page.getByRole('link', { name: /Fictional handover/ });
+  await expect(link).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await link.click();
+  await expect(page.getByText('Read-only handover')).toBeVisible();
+  expect(data.writes).toEqual([]);
+});
+
+test('an attributed acknowledgement closes the drawer and leaves the note open on Today', async ({ page }) => {
+  await page.setViewportSize({ width: 1536, height: 864 });
+  const data = await fixture(page, lead, true);
+  await page.goto('/shift?note=41');
+  await page.getByRole('button', { name: 'Acknowledge' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: /Fictional handover/ })).toContainText('Seen · still open');
+  expect(data.writes).toHaveLength(1);
 });

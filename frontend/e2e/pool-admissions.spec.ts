@@ -120,3 +120,35 @@ test('owner sees adult and kid paid counts and total chargeable separately from 
   const total=row('Total chargeable');await expect(total.getByRole('cell')).toHaveText(['6','4','2','4']);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1536);
 });
+
+for (const side of ['security','reception'] as const) {
+  test(`tablet shows progress while ${side} awaits a pool count and retries a failed read`,async({page})=>{
+    await page.setViewportSize({width:820,height:1024});
+    const writes=await fixture(page,false,'staff',side);
+    let release!:()=>void;
+    const delay=new Promise<void>(resolve=>{release=resolve;});
+    let offline=true;
+    await page.route('**/api/pool-admissions?*',async route=>{
+      if(!offline)return route.fallback();
+      await delay;
+      return route.fulfill({status:503,json:{}});
+    });
+    const read=page.waitForRequest('**/api/pool-admissions?*',{timeout:30000});
+    await page.goto('/pool-admissions');
+    await read;
+    await expect.soft(page.getByRole('link',{name:'Sign in',exact:true})).toHaveCount(0,{timeout:1500});
+    await expect.soft(page.getByText('Checking pool count…')).toBeVisible({timeout:1500});
+    await expect(page.getByRole('region',{name:'Independent count'})).toHaveCount(0);
+    release();
+    await expect(page.getByRole('alert').filter({hasText:'Pool count is unavailable.'})).toBeVisible();
+    offline=false;
+    await page.getByRole('button',{name:'Check again'}).click();
+    const counter=page.getByRole('region',{name:'Independent count'});
+    await expect(counter).toContainText('2026-12-28');
+    await expect(counter.getByRole('button',{name:/^Adults\s/})).toBeEnabled();
+    await expect(counter.getByRole('button',{name:/^Kids\s/})).toBeEnabled();
+    await expect(page.getByText('Checking pool count…')).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(writes).toHaveLength(0);
+  });
+}

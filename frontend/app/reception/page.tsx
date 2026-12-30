@@ -394,6 +394,9 @@ export default function ReceptionPage() {
   const listAge = now && listCandidate ? now.getTime() - Date.parse(listCandidate.fetched_at) : NaN;
   const bookingList = now && listCandidate && listCandidate.business_date === manilaDay(now)
     && listAge >= -20_000 && listAge < 120_000 ? listCandidate : null;
+  // A refreshed list can drop earlier rows while a booking link has focus.
+  // Keep each validated destination stable, including repeated mirror rows.
+  const linkOccurrences = new Map<string, number>();
   const knownBookingCounts = bookingList?.rows.reduce((counts, row) => {
     counts[row.schedule]++;
     return counts;
@@ -570,17 +573,22 @@ export default function ReceptionPage() {
       <p>Room labels and guest details from Accounting. This is a partial booking schedule, not live occupancy. The displayed room label is from Accounting; check Beds24 if a physical assignment has not been verified. Accounting folio balances are local ledger amounts, not Beds24 totals. A missing balance is not zero.</p>
       {!bookingList ? <p>Booking list unavailable. Refresh Operations.</p> : bookingList.rows.length === 0
         ? <p>No matching mirrored bookings. This does not mean rooms are vacant.</p>
-        : bookingList.rows.map((row, index) => <section key={index} className={styles.bookingRow}>
+        : bookingList.rows.map((row, index) => {
+          const href = beds24BookingUrl(row.beds24_booking_id);
+          const occurrence = href ? (linkOccurrences.get(href) ?? 0) : 0;
+          if (href) linkOccurrences.set(href, occurrence + 1);
+          return <section key={href ? `${href}:${occurrence}` : index} className={styles.bookingRow}>
           <h3>{row.unit_name ?? row.room_name ?? 'Room assignment unavailable'}</h3>
           {row.unit_name && row.room_name && row.room_name !== row.unit_name && <p className={styles.note}>Accounting room: {row.room_name}</p>}
-          <p><strong>{beds24BookingUrl(row.beds24_booking_id) ? <a href={beds24BookingUrl(row.beds24_booking_id)!} target="_blank" rel="noopener noreferrer" aria-label={`Open Beds24 booking for ${row.guest_name ?? 'this guest'}`} style={{color:'var(--accent, #176b57)',textDecoration:'underline'}}>{row.guest_name ?? 'Open booking in Beds24'}</a> : row.guest_name ?? 'Guest name unavailable'}</strong> · {row.guest_count === null ? 'Guest count unavailable' : row.guest_count + ' booked guests'}</p>
-          {!beds24BookingUrl(row.beds24_booking_id) && <p><a href={beds24BookingListUrl} target="_blank" rel="noopener noreferrer">Find booking in Beds24 (new tab)</a></p>}
+          <p><strong>{href ? <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Open Beds24 booking for ${row.guest_name ?? 'this guest'}`} style={{color:'var(--accent, #176b57)',textDecoration:'underline'}}>{row.guest_name ?? 'Open booking in Beds24'}</a> : row.guest_name ?? 'Guest name unavailable'}</strong> · {row.guest_count === null ? 'Guest count unavailable' : row.guest_count + ' booked guests'}</p>
+          {!href && <p><a href={beds24BookingListUrl} target="_blank" rel="noopener noreferrer">Find booking in Beds24 (new tab)</a></p>}
           <p>{row.schedule === 'arrival' ? 'Scheduled arrival' : row.schedule === 'checkout' ? 'Scheduled checkout' : 'Scheduled overnight stay'} · {row.arrival} to {row.departure}</p>
           {row.accounting_booking_ref && <p>{row.accounting_booking_ref}{row.accounting_status && <> · Accounting status: {row.accounting_status.replaceAll('_', ' ')}</>}</p>}
           {row.accounting_folio_balance_php !== undefined && <p><strong>{row.accounting_folio_balance_php === null ? 'Accounting folio balance unavailable' : 'Accounting folio balance: ' + drawerAmount(row.accounting_folio_balance_php)}</strong></p>}
           {(row.accounting_folio_balance_php === undefined || row.mirrored_balance_php !== null) && <p>{row.mirrored_balance_php === null ? 'Mirror balance unavailable (no verified PHP balance)' : 'Beds24 mirror balance: ' + drawerAmount(row.mirrored_balance_php)}</p>}
           <p>Booking sync {compactBookingTime(row.mirrored_at, now)}</p>
-        </section>)}
+          </section>;
+        })}
     </Drawer>
     <Drawer item={drawer === 'breakfast' && snapshot ? {} : null} title="Pending breakfast choices" onClose={() => setDrawer(null)} showSupplemental={false}>
       <ReceptionPendingBreakfastDetails summary={pendingBreakfast} />
