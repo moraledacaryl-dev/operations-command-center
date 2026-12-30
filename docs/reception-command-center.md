@@ -34,7 +34,9 @@ Seen and checklist completion are optional, separate records. The owner may disp
 
 The owner panel adds migration `0022_owner_notices`. Apply it through the existing protected release process after a verified backup. Use a forward application revert that retains migration `0022_owner_notices` and the notice tables. Readiness requires the release and database heads to match. The downgrade guard preserves notice history once records exist. Existing connector provisioning stays outside this change. Live training updates remain gated on verifying the actual workflow.
 
-## Optional panel shortcuts
+## Panel shortcuts
+
+Reception’s Handover links open the existing Shift handover page scoped to Front Desk. The page uses the department in the link and keeps the browser’s saved department selection. Operations still authorizes access to each department on the server.
 
 Reception's Accounting, POS and Staff & Payroll shortcuts are hidden by default. After verifying the exact named accounts and destinations, enable each independent frontend build flag: `NEXT_PUBLIC_RECEPTION_POS_BREAKFAST_LINK_ENABLED` for `https://pos.hiddenoasis.app/breakfast` (requires POS orders.manage); `NEXT_PUBLIC_RECEPTION_POS_TICKETS_LINK_ENABLED` for `https://pos.hiddenoasis.app/kitchen?view=active` (requires kitchen.view); `NEXT_PUBLIC_RECEPTION_ACCOUNTING_LINK_ENABLED` for `https://accounting.hiddenoasis.app/reception-transactions` (requires the new, separately authorized browser-only drawer view). Old generic POS and Accounting destinations are never used as fallbacks. Staff & Payroll link configuration remains unchanged. The links open separate sessions in new tabs; they do not grant access or enforce destination authorization. Keep all unverified links disabled; do not add cashier/KDS privileges merely to make a link work.
 

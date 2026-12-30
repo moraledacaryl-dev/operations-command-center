@@ -116,10 +116,18 @@ async function fixture(page: Page, owner = false) {
     if (path === '/api/auth/me') return route.fulfill({ json: identity });
     if (path === '/api/expected-deliveries') return route.fulfill({
       status: inventoryOutage ? 503 : 200,
-      json: inventoryOutage ? { detail: 'Unavailable' } : [{ id: 'fictional-parcel' }],
+      json: inventoryOutage ? { detail: 'Unavailable' } : [{
+        id: 'fictional-parcel', destination: 'Fictional Front Desk', status: 'expected',
+        lines: [{ id: 'line-1', item_name: 'Towels', remaining_quantity: '2', unit: 'pcs' }],
+      }],
     });
     if (path === '/api/delivery-receiver-me') return route.fulfill({ json: { operations_user_id: user.id } });
     if (path === '/api/stock-requests/access') return route.fulfill({ json: { enabled: !inventoryOutage } });
+    if (path === '/api/stock-requests/catalog') return route.fulfill({ json: {
+      locations: [{ id: 'store-1', name: 'Fictional supplies', grant_revision: 1 }], location_id: 'store-1',
+      items: [{ id: 'item-1', name: 'Towels', unit: 'pcs', precision: 0 }],
+    } });
+    if (path === '/api/stock-requests') return route.fulfill({ json: [] });
     if (path === '/api/turnovers') return route.fulfill({ json: { rooms: [], can_schedule: true, can_clean: false, can_inspect: false } });
     if (path === '/api/my-work') return route.fulfill({
       json: { user, groups: { overdue: [], today: [], upcoming: [], waiting: [], recently_completed: [] } },
@@ -221,13 +229,63 @@ test('stale booking data and an Inventory outage preserve independent Operations
   await expect(page.getByText('Alex Rivera')).toBeVisible();
 });
 
+test('Front Desk handover opens the correct department without changing the saved department', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/shift-notes?*', route => {
+    const department = new URL(route.request().url()).searchParams.get('department_id');
+    if (department === '99') return route.fulfill({ status: 403, json: { detail: 'Access denied' } });
+    expect(['5', '7']).toContain(department);
+    return route.fulfill({ json: [{
+      id: 15, title: department === '5' ? 'Fictional Front Desk note' : 'Fictional Housekeeping note',
+      note: 'Fictional note', shift: 'AM', status: 'New',
+    }] });
+  });
+  await page.goto('/reception');
+  await page.evaluate(() => localStorage.setItem('cc_department_id', '7'));
+  const handover = page.getByRole('link', { name: 'Handover', exact: true });
+  await expect(handover).toHaveAttribute('href', '/shift?dept=5');
+  await handover.click();
+  await expect(page).toHaveURL(/\/shift\?dept=5$/);
+  await expect(page.getByText('Fictional Front Desk note')).toBeVisible();
+  await expect(page.getByText('Viewing handover for Front Desk.')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('cc_department_id'))).toBe('7');
+
+  await page.goto('/shift?dept=5');
+  await expect(page.getByText('Fictional Front Desk note')).toBeVisible();
+  await page.goto('/shift?dept=99');
+  await expect(page.getByRole('alert').filter({ hasText: 'Access denied' })).toBeVisible();
+  await expect(page.getByText('Fictional Front Desk note')).toHaveCount(0);
+  await page.goto('/shift?dept=invalid');
+  await expect(page.getByRole('alert').filter({ hasText: 'This handover link has an invalid department.' })).toBeVisible();
+  await page.goto('/shift');
+  await expect(page.getByText('Fictional Housekeeping note')).toBeVisible();
+});
+
+test('Reception opens existing stock and delivery screens and can return', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/reception');
+  await page.getByRole('link', { name: 'Request stock' }).click();
+  await expect(page).toHaveURL(/\/stock-requests$/);
+  await expect(page.getByRole('heading', { name: 'Request stock' })).toBeVisible();
+  await expect(page.getByLabel('Store')).toHaveValue('store-1');
+
+  const dashboard = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard', exact: true });
+  await dashboard.click();
+  await expect(page).toHaveURL(/\/reception$/);
+  await page.getByRole('link', { name: 'Expected deliveries' }).click();
+  await expect(page).toHaveURL(/\/expected-deliveries$/);
+  await expect(page.getByText('Fictional Front Desk', { exact: true })).toBeVisible();
+  await dashboard.click();
+  await expect(page.getByRole('heading', { name: 'Reception Command Center' })).toBeVisible();
+});
+
 test('shift drawers offer existing routes and leave unverified actions unavailable', async ({ page }) => {
   await fixture(page);
   await page.goto('/reception');
   const start = page.getByRole('button', { name: 'Start Shift' });
   await start.click();
   let dialog = page.getByRole('dialog', { name: 'Open your shift' });
-  await expect(dialog.getByRole('link', { name: 'Review prior handover' })).toHaveAttribute('href', '/shift');
+  await expect(dialog.getByRole('link', { name: 'Review prior handover' })).toHaveAttribute('href', '/shift?dept=5');
   await page.keyboard.press('Escape');
   await expect(start).toBeFocused();
   await page.getByRole('button', { name: 'End Shift' }).click();

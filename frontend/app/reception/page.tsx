@@ -13,7 +13,7 @@ import type { ReceptionDrawerSummary, ReceptionSnapshot } from '@/lib/reception'
 import { receptionShortcuts } from '@/lib/reception-shortcuts';
 import { freshReceptionSource, ReceptionDepartmentDetails, ReceptionStaffDetails } from './source-details';
 import { pendingBreakfastLabel, ReceptionPendingBreakfastDetails } from './pending-breakfast-details';
-import { clearStoredUser, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
+import { clearStoredUser, getStoredUser } from '@/lib/session';
 import { loginPath } from '@/lib/auth-return';
 import styles from './reception.module.css';
 
@@ -148,8 +148,8 @@ function Metric({ label, value }: { label: string; value: number | null | undefi
   return <div className={styles.metric}><dt>{label}</dt><dd>{value ?? <span aria-label="Unavailable">—</span>}</dd></div>;
 }
 
-function RouteLink({ href, children, onClick }: { href: string; children: ReactNode; onClick?: () => void }) {
-  return <Link href={href} onClick={onClick} className={styles.route}><span>{children}</span><Icon name="arrow" /></Link>;
+function RouteLink({ href, children }: { href: string; children: ReactNode }) {
+  return <Link href={href} className={styles.route}><span>{children}</span><Icon name="arrow" /></Link>;
 }
 function ExternalLink({ href, children }: { href: string | undefined; children: ReactNode }) { return href ? <a href={href} className={styles.route} target="_blank" rel="noopener noreferrer"><span>{children} (new tab)</span><Icon name="arrow" /></a> : null; }
 
@@ -248,9 +248,7 @@ export default function ReceptionPage() {
     };
   }, []);
 
-  const selectFrontDesk = () => {
-    if (snapshot?.front_desk_id) setCurrentDepartmentId(snapshot.front_desk_id);
-  };
+  const handoverHref = snapshot?.front_desk_id ? `/shift?dept=${snapshot.front_desk_id}` : null;
 
   async function signOut() {
     if (signoutInFlight.current) return;
@@ -487,7 +485,7 @@ export default function ReceptionPage() {
 
       <Card title="My Shift" icon="shift" actions={<>
         <RouteLink href="/my-work">Open My Work</RouteLink>
-        {snapshot.front_desk_id && <RouteLink href="/shift" onClick={selectFrontDesk}>Handover</RouteLink>}
+        {handoverHref && <RouteLink href={handoverHref}>Handover</RouteLink>}
       </>}>
         <dl className={styles.rows}>
           <StatusRow label="Opening checklist" value={openingCountPending ? 'Opening cash count pending' : activeShift ? '✓ Operations opened' : workSession ? 'Not started' : 'Unavailable'} />
@@ -620,7 +618,7 @@ export default function ReceptionPage() {
         </dl>
         </>}
         {drawer === 'end' && <RouteLink href="/my-work">Review unresolved tasks</RouteLink>}
-        {snapshot?.front_desk_id && <RouteLink href="/shift" onClick={selectFrontDesk}>{drawer === 'start' ? 'Review prior handover' : 'Open shift handover'}</RouteLink>}
+        {handoverHref && <RouteLink href={handoverHref}>{drawer === 'start' ? 'Review prior handover' : 'Open shift handover'}</RouteLink>}
       </div>
     </Drawer>
   </main>;
