@@ -241,6 +241,36 @@ def _registry_projection(source, now):
             "names": names, "catalog_verified_at": proof.isoformat()}
 
 
+def _chiller_tender_projection(source, now):
+    """Preserve receipt-matched tender identity; missing evidence is not zero."""
+    coverage = "matched_chiller_ledger_receipts"
+    groups = source.get("matched_tenders")
+    if not isinstance(groups, dict) or groups.keys() != {"cash", "gcash"}:
+        return None
+    count, cents = 0, 0
+    result = {}
+    for method, group in groups.items():
+        if group is None:
+            result[method] = {"sales": _empty(), "matched_receipts": _empty()}
+            continue
+        if (not isinstance(group, dict) or group.keys() != {"receipt_count", "ledger_net_centavos"}
+                or type(group["receipt_count"]) is not int or not 0 < group["receipt_count"] <= 1000
+                or type(group["ledger_net_centavos"]) is not int
+                or not 0 <= group["ledger_net_centavos"] <= 100_000_000_000):
+            return None
+        count += group["receipt_count"]
+        cents += group["ledger_net_centavos"]
+        scoped = {**source, **group}
+        result[method] = {"sales": _money(scoped, "ledger_net_centavos", coverage, now),
+                          "matched_receipts": _measure(scoped, "receipt_count", coverage, now, maximum=1000)}
+    if (not 0 < count <= 1000 or cents > 100_000_000_000
+            or type(source.get("matched_receipt_count")) is not int
+            or type(source.get("matched_ledger_centavos")) is not int
+            or source["matched_receipt_count"] != count or source["matched_ledger_centavos"] != cents):
+        return None
+    return result
+
+
 def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None, room_registry=None,
                         pool_count=None, pool_payment=None, chiller=None, ice_cream=None):
     """Project approved source envelopes into an allowlisted, no-PII shape.
@@ -294,8 +324,10 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
     chiller_sales = (_money(chiller, "matched_ledger_centavos", "matched_chiller_ledger_receipts", now)
                      if matched_chiller else _money(chiller, "confirmed_sales_centavos", "complete_chiller_sales", now))
     chiller_receipts = _measure(chiller, "matched_receipt_count", "matched_chiller_ledger_receipts", now, maximum=1000)
-    if matched_chiller and chiller_sales["value"] is not None and (chiller_receipts["value"] is None or chiller_receipts["value"] < 1):
-        chiller_sales = _empty()
+    chiller_tenders = _chiller_tender_projection(chiller, now) if matched_chiller else None
+    if matched_chiller and (chiller_tenders is None or (chiller_sales["value"] is not None
+            and (chiller_receipts["value"] is None or chiller_receipts["value"] < 1))):
+        chiller_sales, chiller_receipts, chiller_tenders = _empty(), _empty(), None
     manual_ice_cream = isinstance(ice_cream, dict) and ice_cream.get("coverage") == "reviewed_ice_cream_manual_cash_receipts"
     ice_cream_cash = (_money(ice_cream, "recorded_cash_centavos", "reviewed_ice_cream_manual_cash_receipts", now)
                       if manual_ice_cream else _money(ice_cream, "confirmed_sales_centavos", "complete_ice_cream_sales", now))
@@ -326,6 +358,7 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
             "pending": _measure(chiller, "pending_sale_count", "complete_chiller_sales", now),
             "receipt_match_only": matched_chiller,
             "matched_receipts": chiller_receipts,
+            "matched_tenders": chiller_tenders,
         },
         "ice_cream": {
             "sales": ice_cream_cash,
