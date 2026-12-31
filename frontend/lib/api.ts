@@ -127,6 +127,10 @@ async function allCursorPages(path: string, params: Record<string, any> = {}): P
   return items;
 }
 
+function stockFormHeaders(actorId:number) {
+  return { 'X-Stock-Request-Actor': String(actorId) };
+}
+
 export const api = {
   ownerNoticeInbox: (signal?: AbortSignal) => request<NoticeInbox>('/owner-notices/inbox', { signal }),
   ownerNoticeAudiences: () => request<NoticeAudience>('/owner-notices/audiences'),
@@ -145,9 +149,9 @@ export const api = {
   reviewReceptionPhysicalCash: (beforeId?: number, signal?: AbortSignal) =>
     request<{items:PhysicalCashReview[]; next_before_id:number|null}>(`/reception/cash-observations/review${beforeId ? '?before_id=' + beforeId : ''}`, {signal}),
   stockRequestAccess: (signal?: AbortSignal) => request<{enabled:boolean}>("/stock-requests/access", { signal }),
-  stockRequestCatalog: (locationId?:string) => request<{locations:{id:string;name:string;grant_revision:number}[];location_id:string|null;items:{id:string;name:string;unit:string;precision:number}[]}>(`/stock-requests/catalog${locationId?"?location_id="+encodeURIComponent(locationId):""}`),
-  stockRequestHistory: () => request<{id:string;reference:string;status:string;location_id:string;location_name:string;note:string;lines:{item_id:string;item_name:string;unit:string;quantity:string}[]}[]>("/stock-requests"),
-  submitStockRequest: (payload:Entity) => request<Entity>("/stock-requests",{method:"POST",body:JSON.stringify(payload)}),
+  stockRequestCatalog: (actorId:number, locationId?:string) => request<{locations:{id:string;name:string;grant_revision:number}[];location_id:string|null;items:{id:string;name:string;unit:string;precision:number}[]}>(`/stock-requests/catalog${locationId?"?location_id="+encodeURIComponent(locationId):""}`, {headers:stockFormHeaders(actorId)}),
+  stockRequestHistory: (actorId:number) => request<{id:string;reference:string;status:string;location_id:string;location_name:string;note:string;lines:{item_id:string;item_name:string;unit:string;quantity:string}[]}[]>("/stock-requests",{headers:stockFormHeaders(actorId)}),
+  submitStockRequest: (actorId:number, payload:Entity) => request<Entity>("/stock-requests",{headers:stockFormHeaders(actorId),method:"POST",body:JSON.stringify(payload)}),
   staffSupplyPurchases: () => request<Entity[]>('/staff-supply-purchases'),
   submitStaffSupplyPurchase: (payload:Entity) => request<Entity>('/staff-supply-purchases',{method:'POST',body:JSON.stringify(payload)}),
   reviewStaffSupplyPurchase: (id:number,payload:Entity) => request<Entity>(`/staff-supply-purchases/${id}/review`,{method:'POST',body:JSON.stringify(payload)}),

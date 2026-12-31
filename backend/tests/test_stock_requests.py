@@ -18,6 +18,7 @@ def test_ops_stock_request_named_identity(monkeypatch):
         for name,dept,role,temp in [('cleaner',hk,'staff',False),('front',front,'staff',False),('cook',kitchen,'staff',False),('owner',hk,'owner',False),('temp',hk,'staff',True)]:
             u=models.User(name='Synthetic '+name,role=role,department_id=dept.id,is_active=True,must_change_password=temp);people[name]=u;db.add(u)
         db.commit();actor={'user':people['cleaner']};test=FastAPI();test.include_router(bridge.router);test.dependency_overrides[get_db]=lambda:db;test.dependency_overrides[require_user]=lambda:actor['user'];c=TestClient(test)
+        c.headers['X-Stock-Request-Actor']=str(people['cleaner'].id)
         with monkeypatch.context() as m:
             m.delenv('INVENTORY_STOCK_REQUEST_URL',raising=False);assert c.get('/api/stock-requests/access').json()=={'enabled':False};assert c.get('/api/stock-requests/catalog').status_code==503
         monkeypatch.setenv('INVENTORY_STOCK_REQUEST_ROSTER_KEY','test-roster-'+'R'*32);roster={'X-Integration-Api-Key':'test-roster-'+'R'*32}
@@ -34,8 +35,28 @@ def test_ops_stock_request_named_identity(monkeypatch):
         assert c.post('/api/stock-requests',json={**body,'operations_user_id':people['front'].id}).status_code==422
         assert c.post('/api/stock-requests',json={**body,'price':'1'}).status_code==422
         r=c.post('/api/stock-requests',json=body);assert r.status_code==201 and 'cost' not in r.text and 'price' not in r.text;assert calls[-1][1]['operations_user_id']==people['cleaner'].id
+        original=calls[-1]
+        assert original == ('submit', {**body, 'operations_user_id':people['cleaner'].id})
+        # A lost acknowledgement followed by a shared-PC switch must never
+        # re-key the same reference under another eligible employee.
+        actor['user']=people['front']
+        before=len(calls)
+        assert c.post('/api/stock-requests',json=body).status_code==409
+        assert c.get('/api/stock-requests/catalog').status_code==409
+        assert c.get('/api/stock-requests').status_code==409
+        actor['user']=people['cook']
+        assert c.post('/api/stock-requests',json=body).status_code==409
+        del c.headers['X-Stock-Request-Actor']
+        assert c.post('/api/stock-requests',json=body).status_code==409
+        assert len(calls)==before
+        actor['user']=people['cleaner']
+        c.headers['X-Stock-Request-Actor']=str(people['cleaner'].id)
+        assert c.post('/api/stock-requests',json=body).status_code==201
+        assert calls[-1]==original
+        c.headers['X-Stock-Request-Actor']=str(people['front'].id)
         actor['user']=people['front'];assert c.get('/api/stock-requests').status_code==200;assert calls[-1][1]['operations_user_id']==people['front'].id
         for role in ('owner','cook','temp'):
+            c.headers['X-Stock-Request-Actor']=str(people[role].id)
             actor['user']=people[role];before=len(calls);assert c.get('/api/stock-requests/access').json()=={'enabled':False};assert c.get('/api/stock-requests/catalog').status_code==403;assert c.post('/api/stock-requests',json=body).status_code==403;assert len(calls)==before
         people['cleaner'].is_active=False;db.commit();assert c.post(f'/api/integrations/stock-request-staff/{people["cleaner"].id}/verify',headers=roster).status_code==403
     engine.dispose()
