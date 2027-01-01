@@ -158,6 +158,8 @@ app.include_router(room_usage_router)
 app.include_router(delivery_receiver_grants_router)
 from .routers.stock_requests import router as stock_request_router
 app.include_router(stock_request_router)
+from .routers.stock_request_identity import router as stock_request_identity_router
+app.include_router(stock_request_identity_router)
 from .routers.pool_admissions import router as pool_admission_router
 app.include_router(pool_admission_router)
 app.include_router(router)

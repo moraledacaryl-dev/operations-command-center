@@ -936,3 +936,26 @@ test('tablet keeps the focused Beds24 booking through a list refresh without ret
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'View known rooms & guests (1)' })).toBeFocused();
 });
+
+test('pending stock request links to the exact Inventory continuation without another submission',async({page})=>{
+  await fixture(page);
+  const ref='86abcfaa-f36c-4dd2-8e8b-fd740687e021';
+  const body={location_id:'fixture-store',item_id:'fixture-pen',quantity:'2',note:'Low stock',grant_revision:1};
+  await page.addInitScript(({key,original})=>sessionStorage.setItem('ho-ops-stock-request:41',JSON.stringify({key,body:original})),{key:ref,original:body});
+  let creates=0;
+  await page.route('**/api/stock-requests/catalog*',route=>route.fulfill({json:{locations:[{id:'fixture-store',name:'Reception store',grant_revision:1}],location_id:'fixture-store',items:[{id:'fixture-pen',name:'Pen',unit:'PC',precision:0}]}}));
+  await page.route('**/api/stock-requests/resume-link*',route=>{
+    expect(route.request().headers()['x-stock-request-actor']).toBe('41');
+    expect(new URL(route.request().url()).searchParams.get('client_reference')).toBe(ref);
+    return route.fulfill({json:{url:'https://inventory.hiddenoasis.app/stock-requests/resume?ref='+ref}});
+  });
+  await page.route('**/api/stock-requests',route=>{
+    if(route.request().method()==='POST')creates++;
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/stock-requests');
+  const link=page.getByRole('link',{name:'Check this same request in Inventory'});
+  await expect(link).toHaveAttribute('href','https://inventory.hiddenoasis.app/stock-requests/resume?ref='+ref);
+  await expect(page.getByRole('button',{name:'Retry request'})).toBeVisible();
+  expect(creates).toBe(0);
+});
