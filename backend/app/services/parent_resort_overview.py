@@ -352,6 +352,8 @@ def overview_projection(*, now, mirror=None, room_units=None, actual_rooms=None,
             **_security_projection(pool_count, now),
             "payments": pool_methods,
             "pending": pending,
+            **({"bank_included": True} if isinstance(pool_payment, dict) and pool_payment.get("bank_included") is True
+               else {}),
         },
         "chiller": {
             "sales": chiller_sales,
