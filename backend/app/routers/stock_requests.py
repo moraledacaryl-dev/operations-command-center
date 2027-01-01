@@ -26,7 +26,12 @@ def eligible(db,user):
     if not departments:return None
     return {'operations_user_id':user.id,'display_name':user.name,'departments':departments}
 
-def require_staff(user=Depends(require_user),db:Session=Depends(get_db)):
+def require_staff(user=Depends(require_user), db:Session=Depends(get_db),
+                  x_stock_request_actor:int|None=Header(default=None)):
+    # Inventory keys retries by actor + reference. Check before eligibility so
+    # a switched account cannot cause a stale tab to discard its pending key.
+    if x_stock_request_actor != user.id:
+        raise HTTPException(409,'Sign-in changed. Reload stock requests before continuing.')
     actor=eligible(db,user)
     if not actor:raise HTTPException(403,'Stock requests require an eligible personal staff account')
     return actor

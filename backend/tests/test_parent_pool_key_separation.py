@@ -57,3 +57,13 @@ def test_parent_adapter_rejects_source_specific_integration_key(monkeypatch):
     monkeypatch.setenv("INTEGRATION_API_KEYS_JSON",json.dumps({"hidden_oasis_staff_payroll":KEY}))
     monkeypatch.setattr(pool,"_fetch",lambda *_: pytest.fail("integration credential sent"))
     assert pool.parent_pool_payments() is None
+
+
+@pytest.mark.parametrize('raw',['{"x":"a","x":"b"}','{"other":7}','[',' '*32769])
+def test_parent_adapter_rejects_invalid_key_matrix(monkeypatch,raw):
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_SOURCE_ENABLED","true")
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_POOL_PAYMENT_PROPERTY_ID","253718")
+    monkeypatch.setenv(PARENT,KEY)
+    monkeypatch.setenv("INTEGRATION_API_KEYS_JSON",raw)
+    monkeypatch.setattr(pool,"_fetch",lambda *_:pytest.fail('invalid credential matrix sent'))
+    assert pool.parent_pool_payments() is None

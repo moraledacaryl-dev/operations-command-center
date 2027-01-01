@@ -165,3 +165,36 @@ def test_intraday_stale_and_wrong_day_erase_verified_and_pending(workspace, conf
         pool = client.get(PATH).json()["pool"]
         for item in [pool["pending"], pool["payments"]["cash"]["submitted"], pool["payments"]["cash"]["verified"]]:
             assert item["state"] == state and item["value"] is None
+
+
+def test_bank_opt_in_is_exact_and_pending_includes_bank(workspace, configured, monkeypatch):
+    client, _ = workspace
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_POOL_INTRADAY_ENABLED", "true")
+    cash=dict(receipt_count=1,centavos=45000,adults=3,children=0)
+    bank=dict(receipt_count=1,centavos=25000,adults=1,children=1)
+    payload={**aggregate(),"coverage":"reported_pool_receipts",
+             "cash":{"submitted":cash,"verified":cash},
+             "gcash":{"submitted":None,"verified":None},
+             "bank":{"submitted":bank,"verified":None}}
+    monkeypatch.setattr(source,"_fetch",lambda _:payload)
+    assert login(client,21).status_code==200
+    assert client.get(PATH).json()["pool"]["pending"]["value"] is None
+    monkeypatch.setenv("PARENT_RESORT_OVERVIEW_POOL_BANK_ENABLED","true")
+    result=client.get(PATH).json()["pool"]
+    assert result["bank_included"] is True
+    assert result["pending"]["value"]==1
+    assert result["payments"]["bank"]["submitted"]["value"]==25000
+    assert result["payments"]["bank"]["verified"]["value"] is None
+    assert result["payments"]["gcash"]["submitted"]["value"] is None
+    payload["bank"]["verified"]=bank
+    assert client.get(PATH).json()["pool"]["pending"]["value"]==0
+    payload["bank"]["verified"]={**bank,"centavos":30000}
+    assert client.get(PATH).json()["pool"]["pending"]["value"] is None
+    payload=aggregate()
+    # Consumer opt-in may not silently accept legacy partial coverage.
+    assert client.get(PATH).json()["pool"]["pending"]["value"] is None
+    payload["bank"]={"centavos":25000,"adults":1,"children":1}
+    result=client.get(PATH).json()["pool"]
+    assert result["payments"]["bank"]["verified"]["value"]==25000 and result["pending"]["state"]=="verified"
+    payload["bank"]["centavos"]=0
+    assert client.get(PATH).json()["pool"]["pending"]["value"] is None
