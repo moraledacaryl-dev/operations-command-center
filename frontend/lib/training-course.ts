@@ -44,9 +44,9 @@ export const COURSE_GUIDES: Record<string, CourseGuide> = {
   },
   'staff-handover': {
     keyTerms: ["handover", "still unfinished", "who is handling them", "what to do next", "not confirmed", "not the same as fixing the problem"],
-    explanation: 'A handover is a note from the employee finishing a shift to the employee starting the next one. It explains problems that are still unfinished, who is handling them and what to do next.',
+    explanation: 'A handover is a note from the employee finishing a shift to the employee starting the next one. It explains problems that are still unfinished, who is handling them and what to do next. New means not acknowledged; Seen means someone acknowledged it; Follow means it needs another action; Done means resolved. If you see Read-only handover, tell the responsible lead rather than using another login. If the list cannot load, choose Retry handover list. An unavailable list is not proof that there are no notes.',
     example: 'A guest reported a broken toilet. Reception has called Maintenance but the repair is not confirmed. The next receptionist needs to know what to check and when to update the guest. For Kitchen or Bar, use the same structure: name the item or station, what is still unverified, who owns the next check, and when they should report back. An Operations handover does not change a POS ticket or Inventory count.',
-    remember: 'Reading a note is not the same as fixing the problem. Do not mark it finished until work really is confirmed.',
+    remember: 'Reading a note is not the same as fixing the problem. If an unresolved note no longer appears, ask the responsible lead to check History or the original report. Do not assume it is Done. An Operations handover cannot verify a POS payment, an Inventory count or an Accounting receipt.',
     incorrectExample: 'A receptionist sees a note saying the toilet repair is waiting, then tells the guest that it is fixed.',
     whyIncorrect: 'The note only records an unfinished problem. Staff need to ask the responsible team what actually happened.',
     branches: [{question:'What if Maintenance cannot come before the next shift?',
@@ -182,9 +182,9 @@ export const COURSE_GUIDES: Record<string, CourseGuide> = {
   },
   'shift-writing': {
     keyTerms: ["shift note", "what happened", "who", "when", "what to check next", "next employee", "unfinished"],
-    explanation: 'A useful shift note tells the next employee what happened, who is supposed to handle it and when the guest or team needs another update.',
+    explanation: 'A useful shift note tells the next employee what happened, who is supposed to handle it and when the guest or team needs another update. Use New handover only if your login allows it. Acknowledge changes New to Seen; Carry forward changes New or Seen to Follow; Resolve is for work confirmed finished. If a publication is not confirmed, choose Check saved handovers and look for your exact title, practice reference and details. Do not publish again while uncertain. If an update is not confirmed, choose Refresh handover to read the latest status before acting again.',
     example: 'A guest is still waiting for a toilet repair. Write who will contact Maintenance and who must call the guest back after the shift changes.',
-    remember: 'Publishing a note does not automatically make the unfinished work go away.',
+    remember: 'Publishing a note does not automatically make the unfinished work go away. If publication is still uncertain after checking, ask your lead rather than creating another note. A handover does not post money, update stock or mark another app’s work completed.',
     incorrectExample: 'A receptionist leaves a note saying “Guest problem” without room, next action, or responsible person.',
     whyIncorrect: 'The next employee cannot act on such a vague note. Write the real problem and what should happen next.',
     handsOn: 'shift-unresolved',

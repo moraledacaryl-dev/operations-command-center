@@ -88,3 +88,39 @@ test('guest exercise does not accept instructions to withhold inspection and gue
   expect(verifyWorkflowStep(session, [{ ...row,
     note: 'The AC is not cooling. Ask Maintenance to inspect and update the guest.' }]).passed).toBe(true);
 });
+
+
+test('handover lessons teach released read-only role, status and uncertain-result recovery without duplicate publication', async () => {
+  const { courseGuideFor } = await import('../lib/training-course');
+  const { PRACTICE_PLANS } = await import('../lib/training-practice-plans');
+  const { workflowInstructions } = await import('../lib/training-workflows');
+  for (const department of ['Front Desk', 'Security', 'Kitchen', 'Café', 'Housekeeping', 'Bar']) {
+    const guide = courseGuideFor('staff-handover', department, department === 'Front Desk')!;
+    expect(guide.explanation).toContain('Seen means someone acknowledged it');
+    expect(guide.explanation).toContain('Read-only handover');
+    expect(guide.explanation).toContain('Retry handover list');
+    expect(guide.explanation).toContain('An unavailable list is not proof');
+    expect(guide.remember).toContain('ask the responsible lead to check History');
+    expect(guide.remember).toContain('cannot verify a POS payment, an Inventory count or an Accounting receipt');
+  }
+  expect(PRACTICE_PLANS['shift-writing'].help).toContain('Check saved handovers');
+  expect(PRACTICE_PLANS['shift-writing'].safety).toContain('Refresh handover');
+  const publish = workflowInstructions(state('shift-unresolved', 0)).join(' ');
+  expect(publish).toContain('Publish handover once');
+  expect(publish).toContain('Check saved handovers');
+  expect(publish).toContain('do not publish another copy');
+  const carry = workflowInstructions(state('shift-unresolved', 1, 901)).join(' ');
+  expect(carry).toContain('Refresh handover');
+  expect(carry).toContain('do not repeat the action');
+  expect(carry).toContain('Do not choose Resolve for unfinished work');
+});
+
+test('the handover saved-work check requires the original Follow, not Seen or Done', () => {
+  const session = state('shift-unresolved', 1, 901);
+  const row = { id: 901, title: 'Fictional unresolved issue TRN-SHIFT-ABC12345', status: 'Follow' };
+  expect(verifyWorkflowStep(session, [], row)).toMatchObject({ passed: true, recordId: 901 });
+  for (const status of ['New', 'Seen', 'Done']) {
+    expect(verifyWorkflowStep(session, [], { ...row, status }).passed).toBe(false);
+  }
+  expect(verifyWorkflowStep(session, [], { ...row, id: 999 }).passed).toBe(false);
+});
