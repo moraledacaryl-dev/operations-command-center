@@ -148,6 +148,7 @@ export const api = {
     request<PhysicalCashReceipt>(`/reception/work-session/${sessionId}/cash-observations`, {method:'POST', body:JSON.stringify(payload)}),
   reviewReceptionPhysicalCash: (beforeId?: number, signal?: AbortSignal) =>
     request<{items:PhysicalCashReview[]; next_before_id:number|null}>(`/reception/cash-observations/review${beforeId ? '?before_id=' + beforeId : ''}`, {signal}),
+  stockRequestResumeLink: (actorId:number, reference:string) => request<{url:string}>(`/stock-requests/resume-link?client_reference=${encodeURIComponent(reference)}`, {headers:stockFormHeaders(actorId)}),
   stockRequestAccess: (signal?: AbortSignal) => request<{enabled:boolean}>("/stock-requests/access", { signal }),
   stockRequestCatalog: (actorId:number, locationId?:string) => request<{locations:{id:string;name:string;grant_revision:number}[];location_id:string|null;items:{id:string;name:string;unit:string;precision:number}[]}>(`/stock-requests/catalog${locationId?"?location_id="+encodeURIComponent(locationId):""}`, {headers:stockFormHeaders(actorId)}),
   stockRequestHistory: (actorId:number) => request<{id:string;reference:string;status:string;location_id:string;location_name:string;note:string;lines:{item_id:string;item_name:string;unit:string;quantity:string}[]}[]>("/stock-requests",{headers:stockFormHeaders(actorId)}),
