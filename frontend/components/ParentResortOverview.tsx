@@ -9,7 +9,7 @@ export type ParentOverview = {
   business_date: string;
   sections?: {pool:boolean;chiller:boolean;ice_cream:boolean};
   rooms: { total: Metric; registry?: {mapped: Metric; complete:boolean; names:string[] | null; catalog_verified_at:string | null; booked?:Metric; booked_names?:string[] | null} | null; available?:Metric; occupied: Metric; arrivals: Metric; departures: Metric; reported_in_house?: Metric; reported_arrivals: Metric; reported_departures: Metric };
-  pool: { admissions: Metric; chargeable?: Metric; unclassified?: Metric; security_categories?: SecurityCategories | null; window_coverage?: {submitted: number; expected: number; complete: boolean; last_submitted_at: string} | null; payments: Record<'cash' | 'gcash' | 'bank' | 'other', Payment>; pending: Metric };
+  pool: { admissions: Metric; chargeable?: Metric; unclassified?: Metric; security_categories?: SecurityCategories | null; window_coverage?: {submitted: number; expected: number; complete: boolean; last_submitted_at: string} | null; payments: Record<'cash' | 'gcash' | 'bank' | 'other', Payment>; pending: Metric; bank_included?: boolean };
   chiller: { sales: Metric; pending: Metric; receipt_match_only?: boolean; matched_receipts?: Metric; matched_tenders?: Record<'cash' | 'gcash', {sales: Metric; matched_receipts: Metric}> | null };
   ice_cream: { sales: Metric; pending: Metric; manual_cash_only?: boolean; reviewed_receipts?: Metric };
 };
@@ -119,14 +119,14 @@ export function ParentResortOverview({ data, preview = false }: { data: ParentOv
             <div>Original submitted first entries only; excludes re-entry, visitors and unclassified entries.</div>
           </div>}
           {data.pool.pending.state === 'reported' && <p className="pro-note"><strong style={{fontSize:15}}>Receipts so far</strong> · Awaiting the final register check.</p>}
-          {data.pool.pending.state === 'verified' && data.pool.pending.value === 0 && <p className="pro-note"><strong style={{fontSize:15}}>Register reconciled</strong> · Cash and GCash checked against the original receipts.</p>}
+          {data.pool.pending.state === 'verified' && data.pool.pending.value === 0 && <p className="pro-note"><strong style={{fontSize:15}}>Register reconciled</strong> · {data.pool.bank_included ? 'Cash, GCash and bank transfers checked against the original receipts.' : 'Cash and GCash checked against the original receipts.'}</p>}
           <table className="pro-payments"><thead><tr><th scope="col">Method</th><th scope="col">Submitted</th><th scope="col">Verified</th></tr></thead><tbody>
             <MoneyRow label="Cash" payment={data.pool.payments.cash} />
             <MoneyRow label="GCash" payment={data.pool.payments.gcash} />
-            {showOptional(data.pool.payments.bank) && <MoneyRow label="Bank" payment={data.pool.payments.bank} />}
+            {(data.pool.bank_included || showOptional(data.pool.payments.bank)) && <MoneyRow label="Bank transfer" payment={data.pool.payments.bank} />}
             {showOptional(data.pool.payments.other) && <MoneyRow label="Other" payment={data.pool.payments.other} />}
           </tbody></table>
-          <div className="pro-pending">Receipts pending review: <strong>{display(data.pool.pending)}</strong><Status metric={data.pool.pending} recorded /></div>
+          <div className="pro-pending">Receipts pending review ({data.pool.bank_included ? 'Cash, GCash and bank' : 'Cash and GCash'}): <strong>{display(data.pool.pending)}</strong><Status metric={data.pool.pending} recorded /></div>
           <p className="pro-note">Verified amounts are included in submitted totals. Security counts entries separately.</p>
         </section>}
         {showChiller && <section className="pro-card" aria-label="Chiller sales"><h2>Chiller</h2>{data.sections?.chiller === false && <p className="pro-note">Source not connected yet.</p>}<NumberCard label={data.chiller.receipt_match_only ? "Matched receipt sales" : "Confirmed sales"} metric={data.chiller.sales} currency />{data.chiller.receipt_match_only ? <>{data.chiller.matched_tenders && <div className="pro-tender-grid" aria-label="Matched receipts by payment method">

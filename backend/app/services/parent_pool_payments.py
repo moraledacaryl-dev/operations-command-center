@@ -42,9 +42,9 @@ def _valid_report(totals):
             and 0 < totals["receipt_count"] <= min(totals["centavos"], totals["adults"] + totals["children"]))
 
 
-def _reports(data, result):
+def _reports(data, result, methods):
     count = pending = 0
-    for method in ("cash", "gcash"):
+    for method in methods:
         group = data[method]
         if not isinstance(group, dict) or group.keys() != {"submitted", "verified"}:
             return None
@@ -74,25 +74,33 @@ def _reports(data, result):
 
 def _projection(data):
     fields = {"property_id", "business_date", "observed_at", "coverage", "currency"}
-    if (not isinstance(data, dict) or data.keys() != fields | {"cash", "gcash"}
+    include_bank = os.getenv("PARENT_RESORT_OVERVIEW_POOL_BANK_ENABLED") == "true"
+    methods = ("cash", "gcash", "bank") if include_bank else ("cash", "gcash")
+    if (not isinstance(data, dict) or data.keys() != fields | set(methods)
             or data["property_id"] != PROPERTY or data["currency"] != "PHP"):
         return None
 
     result = {field: data[field] for field in fields}
+    if include_bank:
+        result["bank_included"] = True
     if data["coverage"] == INTRADAY and os.getenv("PARENT_RESORT_OVERVIEW_POOL_INTRADAY_ENABLED") == "true":
-        return _reports(data, result)
+        return _reports(data, result, methods)
     if data["coverage"] != COVERAGE:
         return None
     # A complete, independently reviewed register has no unresolved receipts.
     # Its recorded and verified columns cover the same evidence, never sums
     # to be added together. Unreviewed data does not enter this adapter.
     result["pending_receipt_count"] = 0
-    for method in ("cash", "gcash"):
+    for method in methods:
         totals = data[method]
         limits = {"centavos": 10_000_000_000, "adults": 100_000, "children": 100_000}
         if (not isinstance(totals, dict) or totals.keys() != limits.keys()
                 or any(type(totals[field]) is not int or not 0 <= totals[field] <= maximum
                        for field, maximum in limits.items())):
+            return None
+        # A certified settled register has monetary receipts and admission
+        # quantities together. Never display impossible zero-amount admissions.
+        if bool(totals["centavos"]) != bool(totals["adults"] + totals["children"]):
             return None
         for target, source in (("centavos", "centavos"), ("adults", "adults"), ("kids", "children")):
             result[f"{method}_submitted_{target}"] = totals[source]
@@ -122,11 +130,14 @@ def parent_pool_payments():
                       if name != "PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY"
                       and name.endswith(("_KEY", "_SECRET", "_TOKEN", "_PASSWORD")))
     try:
-        source_keys = json.loads(os.getenv("INTEGRATION_API_KEYS_JSON", "") or "{}", object_pairs_hook=_unique_fields)
-        if not isinstance(source_keys, dict):
+        raw_keys = os.getenv("INTEGRATION_API_KEYS_JSON", "") or "{}"
+        if len(raw_keys) > 32768:
             return None
-        other_keys.update(v.strip() for v in source_keys.values() if isinstance(v, str))
-    except (ValueError, TypeError):
+        source_keys = json.loads(raw_keys, object_pairs_hook=_unique_fields)
+        if not isinstance(source_keys, dict) or any(not isinstance(v, str) for v in source_keys.values()):
+            return None
+        other_keys.update(v.strip() for v in source_keys.values())
+    except (ValueError, TypeError, RecursionError):
         return None
     if (not 32 <= len(key) <= 256 or len(set(key)) < 12 or not re.fullmatch(r"[!-~]+", key)
             or _is_placeholder(key) or key in other_keys):

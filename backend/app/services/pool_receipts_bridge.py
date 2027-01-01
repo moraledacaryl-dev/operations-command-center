@@ -36,12 +36,17 @@ def _source(actor):
         'RECEPTION_POS_SUMMARY_KEY','RECEPTION_STAFFING_KEY','RECEPTION_ACCOUNTING_CASH_KEY',
         'RECEPTION_ACCOUNTING_BOOKINGS_EVIDENCE_KEY','RECEPTION_ACCOUNTING_BOOKING_SCHEDULE_KEY','ACCOUNTING_POOL_RECEIPTS_KEY',
         'PARENT_RESORT_OVERVIEW_POOL_PAYMENT_KEY')}
+    others.update(value.strip() for name, value in os.environ.items()
+                  if name != 'RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY'
+                  and name.endswith(('_KEY', '_SECRET', '_TOKEN', '_PASSWORD')))
     try:
-        source_keys=json.loads(os.getenv('INTEGRATION_API_KEYS_JSON','') or '{}',object_pairs_hook=_pairs)
-        if not isinstance(source_keys,dict):return None
-        others.update(v.strip() for v in source_keys.values() if isinstance(v,str))
-    except (ValueError,TypeError):return None
-    if not (url==PATH and 32<=len(key)<=256 and key.isascii() and key.isprintable() and not _is_placeholder(key)
+        raw_keys=os.getenv('INTEGRATION_API_KEYS_JSON','') or '{}'
+        if len(raw_keys)>32768:return None
+        source_keys=json.loads(raw_keys,object_pairs_hook=_pairs)
+        if not isinstance(source_keys,dict) or any(not isinstance(v,str) for v in source_keys.values()):return None
+        others.update(v.strip() for v in source_keys.values())
+    except (ValueError,TypeError,RecursionError):return None
+    if not (url==PATH and re.fullmatch(r'[!-~]{32,256}',key) and len(set(key))>=12 and not _is_placeholder(key)
             and key not in others and re.fullmatch(r'[0-9a-f]{64}',mapping)):return None
     return url,key,mapping
 

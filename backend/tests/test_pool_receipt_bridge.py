@@ -81,3 +81,35 @@ def test_source_off_wrong_owner_wrong_destination_stale_or_malformed(monkeypatch
     assert not bridge.decode({**good,'receipts':[]},WINDOW,MAPPING,CLOSE).receipts
     # Missing proof and verified empty are distinct. Do not synthesize zero.
     assert bridge.fetch_snapshot(actor,WINDOW,CLOSE) is None
+
+
+@pytest.mark.parametrize('other',['PARENT_RESORT_OVERVIEW_CHILLER_KEY','PARENT_RESORT_OVERVIEW_ICE_CREAM_KEY','PARENT_RESORT_OVERVIEW_ROOM_REGISTRY_KEY','FUTURE_PRIVATE_TOKEN','FUTURE_INTERNAL_PASSWORD'])
+def test_receipt_source_never_sends_reused_sibling_key(monkeypatch,other):
+    configure(monkeypatch)
+    key='Fict-PoolReceipt-M7uW8j2b6F9qCd4A'
+    monkeypatch.setenv('RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY',key)
+    monkeypatch.setenv(other,' '+key+' ')
+    monkeypatch.setattr(bridge,'_fetch',lambda *_:pytest.fail('reused credential sent'))
+    actor=domain.Actor('6','owner:6',None,True)
+    assert bridge.fetch_snapshot(actor,WINDOW,CLOSE) is None
+    assert not bridge.register_available(actor,WINDOW)
+
+
+@pytest.mark.parametrize('weak',['A'*32,'Fict-PoolReceipt- M7uW8j2b6F9qCd4A'])
+def test_receipt_source_never_sends_weak_or_whitespace_key(monkeypatch,weak):
+    configure(monkeypatch)
+    monkeypatch.setenv('RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY',weak)
+    monkeypatch.setattr(bridge,'_fetch',lambda *_:pytest.fail('weak credential sent'))
+    assert bridge.fetch_snapshot(domain.Actor('6','owner:6',None,True),WINDOW,CLOSE) is None
+
+
+@pytest.mark.parametrize('shape',['collision','duplicate','nonstr','broken','oversized'])
+def test_receipt_source_does_not_send_ambiguous_key_map(monkeypatch,shape):
+    configure(monkeypatch)
+    key='Fict-PoolReceipt-M7uW8j2b6F9qCd4A'
+    monkeypatch.setenv('RECEPTION_ACCOUNTING_POOL_RECEIPTS_KEY',key)
+    cases={'collision':'{"other":"'+key+'"}','duplicate':'{"other":"safe","other":"'+key+'"}',
+           'nonstr':'{"other":7}','broken':'[','oversized':' '*32769}
+    monkeypatch.setenv('INTEGRATION_API_KEYS_JSON',cases[shape])
+    monkeypatch.setattr(bridge,'_fetch',lambda *_:pytest.fail('invalid credential map sent'))
+    assert bridge.fetch_snapshot(domain.Actor('6','owner:6',None,True),WINDOW,CLOSE) is None
