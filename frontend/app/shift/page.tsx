@@ -110,7 +110,28 @@ export default function ShiftPage() {
     if (!silent) setLoading(true);
     try {
       setError('');
-      const rows = await api.listAll('shift-notes', { active: true, department_id: departmentId || '' }, { signal: request.signal });
+      const rows: Entity[] = [];
+      const cursors = new Set<string>();
+      let cursor = '';
+      while (true) {
+        const page = await api.page('shift-notes', {
+          active: true, department_id: departmentId || '', limit: 100, cursor,
+        }, { signal: request.signal });
+        if (!request.isCurrent() || !sameWorkspace()) return false;
+        // Older endpoints return the entire list without a page envelope.
+        if (!cursor && Array.isArray(page)) { rows.push(...page); break; }
+        if (!Array.isArray(page?.items) || typeof page.has_more !== 'boolean') {
+          throw new Error('Handover list could not be verified.');
+        }
+        rows.push(...page.items);
+        if (!page.has_more) break;
+        const next = page.next_cursor;
+        if (typeof next !== 'string' || !next.trim() || cursors.has(next)) {
+          throw new Error('Handover list is incomplete. Retry to check all notes.');
+        }
+        cursors.add(next);
+        cursor = next;
+      }
       if (request.isCurrent() && sameWorkspace()) { setItems(rows); setListFailed(false); return true; }
     } catch (err: any) {
       if (err?.name === 'AbortError') return false;
@@ -212,7 +233,9 @@ export default function ShiftPage() {
       if (updated.id !== id || updated.department_id !== selected.department_id ||
           !expectedStatus[action] || updated.status !== expectedStatus[action] ||
           typeof updated.updated_at !== 'string' || !(Date.parse(updated.updated_at) > Date.parse(selected.updated_at)) ||
-          (action === 'acknowledge' && (updated.seen_by_id !== actor || !updated.seen_at))) {
+          (action === 'acknowledge' && (updated.seen_by_id !== actor || !updated.seen_at ||
+            updated.note !== selected.note || updated.title !== selected.title ||
+            updated.created_at !== selected.created_at || updated.created_by_id !== selected.created_by_id))) {
         throw new Error('The result could not be confirmed.');
       }
       // Keep the existing submit-and-return flow once the canonical write is
