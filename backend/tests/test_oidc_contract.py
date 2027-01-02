@@ -154,3 +154,97 @@ def test_independent_crosswalk_must_be_exact(key, db, scope):
     attempt, args = setup_attempt(key)
     with pytest.raises(Denied):
         attempt.check(db, **dict(args, reviewed_scope=scope))
+
+
+@pytest.mark.parametrize("change", ["unlink", "revoke", "switch", "deactivate", "role"])
+def test_return_after_review_change_requires_fresh_attempt(key, db, change):
+    first, original = setup_attempt(key)
+    assert first.check(db, **original) is None
+    pending, args = setup_attempt(key)
+    link, = args["bindings"]
+    user = db.get(User, 7)
+    if change == "unlink":
+        args["bindings"] = ()
+    elif change == "revoke":
+        args["bindings"] = (replace(link, active=False),)
+    elif change == "switch":
+        # Same local ID and email, different independently reviewed employee.
+        args["reviewed_scope"] = '{"7":"92"}'
+    elif change == "deactivate":
+        user.is_active = False
+    else:
+        user.role = "owner"
+    db.commit()
+    with pytest.raises(Denied):
+        pending.check(db, **args)
+
+    # Restoring eligibility cannot revive the denied callback.
+    user.is_active, user.role = True, "staff"
+    db.commit()
+    args.update(bindings=(link,), reviewed_scope=original["reviewed_scope"])
+    with pytest.raises(Denied):
+        pending.check(db, **args)
+    fresh, restored = setup_attempt(key)
+    assert fresh.check(db, **restored) is None
+
+
+@pytest.mark.parametrize("age", [TTL - 1, TTL])
+def test_prior_review_age_on_new_callback(key, db, monkeypatch, age):
+    now = int(time.time())
+    monkeypatch.setattr(time, "time", lambda: now)
+    attempt, args = setup_attempt(key)
+    link, = args["bindings"]
+    args["bindings"] = (replace(link, verified_at=now - age),)
+    if age < TTL:
+        assert attempt.check(db, **args) is None
+    else:
+        with pytest.raises(Denied):
+            attempt.check(db, **args)
+
+
+@pytest.mark.parametrize("change", ["role", "deactivate"])
+def test_current_session_rechecks_local_account(db, monkeypatch, change):
+    import asyncio
+
+    import httpx
+    from sqlalchemy.orm import sessionmaker
+    from starlette.responses import Response
+
+    from app import authorization_freshness as freshness
+
+    monkeypatch.setattr(freshness, "SessionLocal", sessionmaker(bind=db.get_bind()))
+
+    def fictional_claims(value):
+        assert value == "fixture"
+        return {"sub": "7", "role": "staff"}
+
+    monkeypatch.setattr(freshness, "_verify_token", fictional_claims)
+    reached = []
+
+    async def endpoint(scope, receive, send):
+        reached.append(scope["path"])
+        await Response(status_code=204)(scope, receive, send)
+
+    async def scenario():
+        app = freshness.AuthorizationFreshnessMiddleware(endpoint)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="https://operations.example.test",
+            headers={"Cookie": f"{freshness.COOKIE_NAME}=fixture"},
+        ) as client:
+            assert (await client.get("/api/auth/me")).status_code == 204
+            user = db.get(User, 7)
+            if change == "role":
+                user.role = "owner"
+            else:
+                user.is_active = False
+            db.commit()
+            response = await client.get("/api/auth/me")
+            assert response.status_code == 401
+            assert response.headers["cache-control"] == "no-store"
+            cookie = response.headers["set-cookie"]
+            assert cookie.startswith(f"{freshness.COOKIE_NAME}=;")
+            assert "Max-Age=0" in cookie
+            assert reached == ["/api/auth/me"]
+
+    asyncio.run(scenario())
