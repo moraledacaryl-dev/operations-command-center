@@ -13,11 +13,19 @@ import { hasCapability } from '@/lib/capabilities';
 import { formatPropertyDateTime } from '@/lib/property-dates';
 import { useLatestRequest } from '@/lib/operation-hooks';
 
-function count(value: unknown) { const n = Number(value || 0); return Number.isFinite(n) ? n : 0; }
+function verifiedCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function verifiedRows(value: unknown): Entity[] | null {
+  if (!Array.isArray(value) || !value.every(row => Number.isSafeInteger(row?.id) && row.id > 0)) return null;
+  if (new Set(value.map(row => row.id)).size !== value.length) return null;
+  return value;
+}
 function openHandovers(rows: unknown): Entity[] | null {
-  if (!Array.isArray(rows) || !rows.every(row => Number.isSafeInteger(row?.id) && row.id > 0 &&
-    ['New', 'Seen', 'Follow'].includes(row.status))) return null;
-  return rows.map(row => ({
+  const records = verifiedRows(rows);
+  if (!records || !records.every(row => ['New', 'Seen', 'Follow'].includes(row.status))) return null;
+  return records.map(row => ({
     ...row, href: `/shift?note=${row.id}`,
     status: row.status === 'Seen' ? 'Seen · still open' : row.status,
     updatedLabel: row.updated_at ? formatPropertyDateTime(row.updated_at) : 'Time unavailable',
@@ -48,21 +56,40 @@ export default function Home() {
     ]);
     if (!request.isCurrent()) return;
     if (summary.status === 'fulfilled') setDashboard(summary.value ?? {});
-    if (work.status === 'fulfilled') setMyWork(work.value as unknown as Entity);
+    if (work.status === 'fulfilled') setMyWork((work.value ?? {}) as unknown as Entity);
     setErrors({ dashboard: summary.status === 'rejected', work: work.status === 'rejected' });
     setLoading(false);
   }, [beginRequest]);
   useEffect(() => { void load(); }, [load]);
 
   const counts = dashboard.counts || {}, groups = myWork.groups || {};
-  const overdue = count(groups.overdue?.length), review = count(counts.approve), fixes = count(counts.fixes);
+  const overdueRows = errors.work ? null : verifiedRows(groups.overdue);
+  const overdue = overdueRows?.length ?? null;
+  const reviewCount = errors.dashboard ? null : verifiedCount(counts.approve);
+  const fixes = errors.dashboard ? null : verifiedCount(counts.fixes);
+  const personalGroups = [overdueRows, ...['today', 'waiting', 'upcoming'].map(key =>
+    errors.work ? null : verifiedRows(groups[key]))];
+  const personal: Entity[] = [];
+  const seen = new Set<number>();
+  let personalIncomplete = personalGroups.some(group => group === null);
+  for (const group of personalGroups) {
+    for (const row of group ?? []) {
+      if (seen.has(row.id)) { personalIncomplete = true; continue; }
+      seen.add(row.id);
+      personal.push(row);
+    }
+  }
+  const reviewRows = errors.dashboard ? null : verifiedRows(dashboard.approvals);
+  const approvals = reviewRows !== null && reviewRows.every(row => row.status == null || row.status === 'Pending') &&
+    !(reviewCount !== null && reviewCount > 0 && reviewRows.length === 0) ? reviewRows : null;
+  const review = executive && approvals?.length && reviewCount === 0 ? null : reviewCount;
+  const handovers = executive ? [] : errors.dashboard ? null : openHandovers(dashboard.previous_shift);
   const attention: Entity[] = [];
   if (!errors.work && overdue) attention.push({ title: `${overdue} assigned task${overdue === 1 ? '' : 's'} past due`, status: 'Overdue', icon: 'clock', href: '/my-work' });
   if (!errors.dashboard && review) attention.push({ title: `${review} decision${review === 1 ? '' : 's'} waiting for review`, status: 'Pending', icon: 'review', href: '/review' });
   if (!errors.dashboard && fixes) attention.push({ title: `${fixes} open maintenance item${fixes === 1 ? '' : 's'}`, status: 'Open', icon: 'maintenance', href: '/fixes' });
-  const personal = [...(groups.overdue || []), ...(groups.today || []), ...(groups.waiting || []), ...(groups.upcoming || [])];
-  const handovers = executive ? [] : openHandovers(dashboard.previous_shift);
-  const incomplete = errors.dashboard || errors.work || handovers === null;
+  const reviewListIncomplete = executive ? approvals === null : handovers === null;
+  const incomplete = personalIncomplete || review === null || fixes === null || reviewListIncomplete;
   const attentionHref = attention.length === 1 ? attention[0].href : undefined;
   const now = new Date();
   return <div className="today-workspace" aria-busy={loading}>
@@ -71,14 +98,14 @@ export default function Home() {
     <section className="today-hero"><div><span className="today-date"><span className="ops-status-dot" />{now.toLocaleDateString('en-PH', { weekday: 'long', day: 'numeric', month: 'long' })}</span><h2>{loading ? 'Loading…' : incomplete ? 'Some updates are unavailable.' : attention.length ? `${attention.length} area${attention.length === 1 ? '' : 's'} need${attention.length === 1 ? 's' : ''} your attention.` : handovers?.length ? 'Open handover notes' : 'No items need attention.'}</h2></div><div className="today-hero-art" aria-hidden="true"><Icon name={attention.length ? 'leaf' : 'sun'} /></div></section>
     <OwnerNoticeShortcut user={user} />
     <WorkspaceStats items={[
-      { label: 'My overdue tasks', value: loading || errors.work ? null : overdue, detail: errors.work ? 'Unavailable' : undefined, icon: 'clock', href: '/my-work', attention: true },
-      { label: 'Waiting for review', value: loading || errors.dashboard ? null : review, detail: errors.dashboard ? 'Unavailable' : undefined, icon: 'review', href: '/review' },
-      { label: 'Open maintenance', value: loading || errors.dashboard ? null : fixes, detail: errors.dashboard ? 'Unavailable' : undefined, icon: 'maintenance', href: '/fixes' },
+      { label: 'My overdue tasks', value: loading ? null : overdue, detail: !loading && overdue === null ? 'Unavailable' : undefined, icon: 'clock', href: '/my-work', attention: true },
+      { label: 'Waiting for review', value: loading ? null : review, detail: !loading && review === null ? 'Unavailable' : undefined, icon: 'review', href: '/review' },
+      { label: 'Open maintenance', value: loading ? null : fixes, detail: !loading && fixes === null ? 'Unavailable' : undefined, icon: 'maintenance', href: '/fixes' },
     ]} />
     <div className="today-columns"><div className="today-main-lists">
-      <WorkList title={attention.length ? 'Needs attention' : 'My work'} items={attention.length ? attention : personal} href={attention.length ? attentionHref : '/my-work'} empty="No assigned tasks" loading={loading} unavailable={!attention.length && errors.work} />
-      {attention.length > 0 && <WorkList title="My work" items={personal} href="/my-work" empty="No assigned tasks" loading={loading} unavailable={errors.work} />}
-      <WorkList title={executive ? 'Waiting for review' : 'Shift handover'} items={executive ? dashboard.approvals || [] : handovers ?? []} href={executive ? '/review' : '/shift'} empty={executive ? 'No decisions waiting' : 'No handover notes'} loading={loading} unavailable={errors.dashboard || handovers === null} />
+      <WorkList title={attention.length ? 'Needs attention' : 'My work'} items={attention.length ? attention : personal} href={attention.length ? attentionHref : '/my-work'} empty="No assigned tasks" loading={loading} unavailable={!attention.length && personalIncomplete && !personal.length} />
+      {attention.length > 0 && <WorkList title="My work" items={personal} href="/my-work" empty="No assigned tasks" loading={loading} unavailable={personalIncomplete && !personal.length} />}
+      <WorkList title={executive ? 'Waiting for review' : 'Shift handover'} items={executive ? approvals ?? [] : handovers ?? []} href={executive ? '/review' : '/shift'} empty={executive ? 'No decisions waiting' : 'No handover notes'} loading={loading} unavailable={reviewListIncomplete} />
     </div><aside className="today-quick"><h2>Quick actions</h2><div className="today-shortcuts">{canManageWork ? <><Link href="/fixes?create=1"><Icon name="maintenance" /><strong>Report issue</strong></Link><Link href="/requests?create=1"><Icon name="request" /><strong>New request</strong></Link></> : <><Link href="/my-work"><Icon name="tasks" /><strong>My work</strong></Link><Link href="/shift"><Icon name="shift" /><strong>View handover</strong></Link></>}</div><div className="today-handover"><span className="today-handover-icon"><Icon name="shift" /></span><h3>Shift handover</h3><Link href={canManageWork ? "/shift?create=1" : "/shift"}>{canManageWork ? "Add a shift note" : "View shift handover"} <Icon name="arrow" /></Link></div></aside></div>
   </div>;
 }
