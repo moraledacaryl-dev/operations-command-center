@@ -1,0 +1,34 @@
+{
+  "documentary_only": true,
+  "enabled": false,
+  "pilot_only": true,
+  "shared_signin_required": false,
+  "provider": null,
+  "issuer": null,
+  "approved_identity_links": [],
+  "apps": {
+    "operations": {
+      "enabled": false,
+      "callback": null
+    },
+    "pos": {
+      "enabled": false,
+      "callback": null
+    },
+    "inventory": {
+      "enabled": false,
+      "callback": null
+    },
+    "accounting": {
+      "enabled": false,
+      "callback": null
+    },
+    "staff": {
+      "enabled": false,
+      "callback": null
+    }
+  },
+  "real_employee_enrollment_authorized": false,
+  "password_migration_authorized": false,
+  "production_activation_authorized": false
+}
