@@ -374,9 +374,11 @@ export function workflowInstructions(session: TrainingWorkflowSession): string[]
     return session.step === 0
       ? ['Open Shift Handover and click New handover.', 'Add the unique reference to the Title.',
         'Choose Guest category and set Priority to Urgent for this practice.', 'In Handover detail, describe the unresolved guest concern, the responsible owner, and the guest update or follow-up needed.',
-        'Publish handover, then Check saved work.']
-      : ['Open the original unresolved handover in the list.', 'Choose Carry forward to leave an actionable follow-up for the next shift.',
-        'Choose Check saved work to confirm the note shows Follow.'];
+        'Publish handover once, then Check saved work.',
+        'If publication is not confirmed, choose Check saved handovers and look for your exact reference and details. If found, continue with that original note. If still uncertain, stop and ask your lead; do not publish another copy.']
+      : ['Open the original unresolved handover in the list.', 'Choose Carry forward to leave an actionable follow-up for the next shift. If you see Read-only handover, stop and ask your lead.',
+        'If the update is not confirmed, choose Refresh handover. If it already shows Follow, do not repeat the action. Acknowledge only makes it Seen, not resolved. Do not choose Resolve for unfinished work.',
+        'Choose Check saved work to confirm the same note shows Follow.'];
   }
   if (session.kind === 'mt-light-fault') {
     if (session.step === 0) return ['Choose Maintenance in Workspace, then open Maintenance and click Report issue.',
