@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { verifyWorkflowStep } from '../lib/training-workflows';
+import { courseGuideFor } from '../lib/training-course';
+import { PRACTICE_PLANS } from '../lib/training-practice-plans';
+import { verifyWorkflowStep, workflowInstructions } from '../lib/training-workflows';
 import type { TrainingWorkflowSession } from '../lib/training-workflows';
 
 const owner = '9701';
@@ -69,8 +71,7 @@ test('task requires a saved real assignee, not merely High priority and title', 
   expect(verifyWorkflowStep(session, [{ ...orphan, assigned_to_id: 77 }]).passed).toBe(true);
 });
 
-test('saved-work exercises tell learners the urgency their practice requires', async () => {
-  const { workflowInstructions } = await import('../lib/training-workflows');
+test('saved-work exercises tell learners the urgency their practice requires', () => {
   for (const [kind, expected] of [
     ['guest-ac', 'Urgency to High'], ['fd-broken-shower', 'Urgency to High'],
     ['mt-light-fault', 'Urgency to High'], ['manager-evidence', 'Priority to Urgent'],
@@ -87,4 +88,37 @@ test('guest exercise does not accept instructions to withhold inspection and gue
   expect(verifyWorkflowStep(session, [row]).passed).toBe(false);
   expect(verifyWorkflowStep(session, [{ ...row,
     note: 'The AC is not cooling. Ask Maintenance to inspect and update the guest.' }]).passed).toBe(true);
+});
+
+
+test('handover lessons teach released read-only role, status and uncertain-result recovery without duplicate publication', () => {
+  for (const department of ['Front Desk', 'Security', 'Kitchen', 'Café', 'Housekeeping', 'Bar']) {
+    const guide = courseGuideFor('staff-handover', department, department === 'Front Desk')!;
+    expect(guide.explanation).toContain('Seen means someone acknowledged it');
+    expect(guide.explanation).toContain('Read-only handover');
+    expect(guide.explanation).toContain('Retry handover list');
+    expect(guide.explanation).toContain('An unavailable list is not proof');
+    expect(guide.remember).toContain('ask the responsible lead to check History');
+    expect(guide.remember).toContain('cannot verify a POS payment, an Inventory count or an Accounting receipt');
+  }
+  expect(PRACTICE_PLANS['shift-writing'].help).toContain('Check saved handovers');
+  expect(PRACTICE_PLANS['shift-writing'].safety).toContain('Refresh handover');
+  const publish = workflowInstructions(state('shift-unresolved', 0)).join(' ');
+  expect(publish).toContain('Publish handover once');
+  expect(publish).toContain('Check saved handovers');
+  expect(publish).toContain('do not publish another copy');
+  const carry = workflowInstructions(state('shift-unresolved', 1, 901)).join(' ');
+  expect(carry).toContain('Refresh handover');
+  expect(carry).toContain('do not repeat the action');
+  expect(carry).toContain('Do not choose Resolve for unfinished work');
+});
+
+test('the handover saved-work check requires the original Follow, not Seen or Done', () => {
+  const session = state('shift-unresolved', 1, 901);
+  const row = { id: 901, title: 'Fictional unresolved issue TRN-SHIFT-ABC12345', status: 'Follow' };
+  expect(verifyWorkflowStep(session, [], row)).toMatchObject({ passed: true, recordId: 901 });
+  for (const status of ['New', 'Seen', 'Done']) {
+    expect(verifyWorkflowStep(session, [], { ...row, status }).passed).toBe(false);
+  }
+  expect(verifyWorkflowStep(session, [], { ...row, id: 999 }).passed).toBe(false);
 });
