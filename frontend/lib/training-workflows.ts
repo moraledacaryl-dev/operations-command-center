@@ -299,9 +299,20 @@ export function verifyWorkflowStep(
       : { passed: false, error: 'Send this request for review, then check that it appears as Pending in Approvals.' };
   }
   if (session.kind === 'shift-unresolved') {
-    return status === 'follow'
-      ? { passed: true, error: '', recordId: session.recordId, stepName: definition.stages[1] }
-      : { passed: false, error: 'The unresolved handover must be carried forward. Open the saved handover and use Carry forward, then check again.' };
+    if (status === 'follow') {
+      return { passed: true, error: '', recordId: session.recordId, stepName: definition.stages[1] };
+    }
+    if (status === 'done') {
+      return { passed: false, error: 'This handover is already Done. Leave it closed and ask your trainer to review the practice. Do not reopen it or publish a copy.' };
+    }
+    if (status !== 'new' && status !== 'seen') {
+      return { passed: false, error: 'Choose Refresh handover to check the original status. If it is still unclear, stop and ask your trainer.' };
+    }
+    const action = status === 'new' ? 'follow-up-new' : 'follow-up-seen';
+    if (!Array.isArray(detail.allowed_actions) || !detail.allowed_actions.includes(action)) {
+      return { passed: false, error: 'Carry forward is unavailable on this handover. Choose Refresh handover. If still unavailable, stop and ask your lead. Do not switch logins.' };
+    }
+    return { passed: false, error: 'The unresolved handover must be carried forward. Open the saved handover and use Carry forward, then check again.' };
   }
   if (session.kind === 'mt-light-fault') {
     const wanted = session.step === 1 ? 'working' : session.step === 2 ? 'done' : 'verified';

@@ -122,3 +122,27 @@ test('the handover saved-work check requires the original Follow, not Seen or Do
   }
   expect(verifyWorkflowStep(session, [], { ...row, id: 999 }).passed).toBe(false);
 });
+
+test('handover feedback offers only the action available on the original note', () => {
+  const session = state('shift-unresolved', 1, 901);
+  const check = (status: string, allowed_actions?: string[]) =>
+    verifyWorkflowStep(session, [], { id: 901, title: session.reference, status, allowed_actions });
+
+  const closed = check('Done', ['reopen']);
+  expect(closed.passed).toBe(false);
+  expect(closed.error).toContain('Leave it closed');
+  expect(closed.error).not.toContain('Carry forward');
+  expect(check('Unknown').error).toContain('Refresh handover');
+  for (const [status, action] of [['New', 'follow-up-new'], ['Seen', 'follow-up-seen']]) {
+    for (const actions of [undefined, [], ['acknowledge'], [status === 'New' ? 'follow-up-seen' : 'follow-up-new']]) {
+      const blocked = check(status, actions);
+      expect(blocked.passed).toBe(false);
+      expect(blocked.error).toContain('stop and ask your lead');
+      expect(blocked.error).not.toContain('use Carry forward');
+    }
+    const pending = check(status, [action]);
+    expect(pending.passed).toBe(false);
+    expect(pending.error).toContain('use Carry forward');
+  }
+  expect(check('Follow', []).passed).toBe(true);
+});
