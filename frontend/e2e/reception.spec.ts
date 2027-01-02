@@ -22,6 +22,8 @@ async function fixture(page: Page, owner = false) {
   let failNextClosingCount = false;
   const closingRequestIds: string[] = [];
   let endRequests = 0;
+  let loseNextEndResponse = false;
+  let rejectNextEnd = false;
   const notice = {
     id: 9, title: 'Check the welcome area', message: 'Review the front desk checklist before arrivals.',
     status: 'Active', expires_at: '2099-12-22T16:00:00Z', urgent: true, due_on: null,
@@ -87,8 +89,16 @@ async function fixture(page: Page, owner = false) {
       expect(payload.expected_employee_id).toBe(user.id);
       expect(payload.tasks_reviewed && payload.handover_reviewed).toBe(true);
       expect(payload.handover_note).toBe('Fictional handover');
+      if (rejectNextEnd) {
+        rejectNextEnd = false;
+        return route.fulfill({status:503,json:{detail:'Fictional retry required'}});
+      }
       const closed = {...snapshot.work_session!.active!, ended_at:'2026-12-22T08:42:00Z', handover_recorded:true};
       snapshot = {...snapshot,work_session:{active:null,last_session_id:61}};
+      if (loseNextEndResponse) {
+        loseNextEndResponse = false;
+        return route.abort('failed');
+      }
       return route.fulfill({json:closed});
     }
     if (path === '/api/reception') return route.fulfill({
@@ -139,6 +149,8 @@ async function fixture(page: Page, owner = false) {
     failClosingCountOnce: () => {failNextClosingCount = true;},
     closingRequestIds: () => [...closingRequestIds],
     endRequests: () => endRequests,
+    loseEndResponse: () => { loseNextEndResponse = true; },
+    rejectEndOnce: () => { rejectNextEnd = true; },
     switchEmployee: () => {
       identity = {...identity,id:42,name:'Fictional Other Reception Employee'};
       snapshot = {...snapshot,employee:{id:identity.id,name:identity.name,role:identity.role}};
@@ -392,6 +404,39 @@ test('named work session records opening then closes with explicit signout, with
   expect(data.logoutCalls()).toBe(1);
 });
 
+
+
+for (const committed of [true, false]) test(`shift close ${committed ? 'lost acknowledgement' : 'failed before commit'} requires readback before another write`, async ({page}) => {
+  const data = await fixture(page);
+  data.enableShift();
+  await page.setViewportSize({width:820,height:1024});
+  await page.goto('/reception');
+  await page.getByRole('button', {name:'Start Shift'}).click();
+  await page.getByRole('checkbox', {name:'Reviewed the prior handover'}).check();
+  await page.getByRole('checkbox', {name:'Reviewed today’s arrivals and priorities'}).check();
+  await page.getByRole('button', {name:'Confirm opening'}).click();
+  await expect(page.getByText('✓ Operations opened')).toBeVisible();
+  await page.getByRole('button', {name:'End Shift'}).click();
+  await page.getByRole('checkbox', {name:'Reviewed today’s tasks'}).check();
+  await page.getByRole('checkbox', {name:'Reviewed the handover for the next staff member'}).check();
+  await page.getByLabel('Handover note (optional)').fill('Fictional handover');
+  if (committed) data.loseEndResponse(); else data.rejectEndOnce();
+  const closing = page.getByRole('button', {name:'Confirm closing'});
+  await closing.click();
+  await expect(page.getByRole('alert').filter({hasText:'Could not confirm the work session'})).toBeVisible();
+  await expect(closing).toBeDisabled();
+  expect(data.endRequests()).toBe(1);
+  await page.getByRole('button', {name:'Check work session'}).click();
+  if (!committed) {
+    await expect(page.getByLabel('Handover note (optional)')).toHaveValue('Fictional handover');
+    await expect(closing).toBeEnabled();
+    expect(data.endRequests()).toBe(1);
+    await closing.click();
+  }
+  await expect(page.getByText('Work session closed. Sign out before leaving.')).toBeVisible();
+  expect(data.endRequests()).toBe(committed ? 1 : 2);
+  expect(data.logoutCalls()).toBe(0);
+});
 
 test('stale shift drawer cannot close a new work session after refresh', async ({page}) => {
   const data = await fixture(page);

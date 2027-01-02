@@ -59,12 +59,14 @@ function useReception() {
       if (request.isCurrent()) {
         setSnapshot(next);
         setStatus('current');
+        return next;
       }
     } catch (error) {
       if (!request.isCurrent()) return;
       setSnapshot(null);
       setStatus(error instanceof ApiError && error.status === 403 ? 'denied' : 'unavailable');
     }
+    return null;
   }, [beginRequest]);
 
   useEffect(() => {
@@ -217,6 +219,7 @@ export default function ReceptionPage() {
   const shiftIntent = useRef<{employeeId:number; mode:'start'|'end'; previousId:number|null; activeId:number|null} | null>(null);
   const [closedShiftNotice, setClosedShiftNotice] = useState(false);
   const [shiftError, setShiftError] = useState('');
+  const [shiftReadbackRequired, setShiftReadbackRequired] = useState(false);
   const [firstReview, setFirstReview] = useState(false);
   const [secondReview, setSecondReview] = useState(false);
   const [handoverNote, setHandoverNote] = useState('');
@@ -269,7 +272,7 @@ export default function ReceptionPage() {
   }
 
   function openShiftDrawer(mode: 'start' | 'end') {
-    if (shiftInFlight.current) return;
+    if (shiftInFlight.current || shiftReadbackRequired) return;
     const previous = shiftIntent.current;
     const resume = mode === 'end' && resumeClosingAfterCash.current && employee && workSession && activeShift &&
       previous?.mode === 'end' && previous.employeeId === employee.id &&
@@ -283,6 +286,7 @@ export default function ReceptionPage() {
     setSecondReview(false);
     setHandoverNote('');
     setShiftError('');
+    setShiftReadbackRequired(false);
     shiftRequest.current = null;
     shiftIntent.current = employee && workSession ? {
       employeeId: employee.id, mode, previousId: workSession.last_session_id,
@@ -301,6 +305,7 @@ export default function ReceptionPage() {
       setSecondReview(false);
       setHandoverNote('');
       setShiftError('');
+      setShiftReadbackRequired(false);
       shiftRequest.current = null;
       shiftIntent.current = null;
       resumeClosingAfterCash.current = false;
@@ -334,8 +339,45 @@ export default function ReceptionPage() {
     window.setTimeout(() => document.getElementById('record-closing-cash')?.focus(), 0);
   }
 
+  async function checkShiftResult() {
+    const intent = shiftIntent.current;
+    if (!intent || shiftInFlight.current) return;
+    shiftInFlight.current = true;
+    setShiftSubmitting(true);
+    try {
+      const current = await refresh();
+      // Never accept another request or a later employee's work as this result.
+      if (!current || shiftIntent.current !== intent) return;
+      if (current.employee?.id !== intent.employeeId || getStoredUser()?.id !== intent.employeeId || !current.work_session) {
+        setDrawer(null);
+        shiftRequest.current = null;
+        shiftIntent.current = null;
+        resumeClosingAfterCash.current = false;
+        setShiftReadbackRequired(false);
+        return;
+      }
+      const session = current.work_session;
+      if (session.last_session_id === intent.previousId && (session.active?.id ?? null) === intent.activeId) {
+        setShiftReadbackRequired(false);
+        setShiftError('The same work session is still current. Review the checklist before trying again.');
+        return;
+      }
+      setDrawer(null);
+      shiftRequest.current = null;
+      shiftIntent.current = null;
+      resumeClosingAfterCash.current = false;
+      setShiftReadbackRequired(false);
+      // The current source confirms the previous session is closed, not that
+      // this specific handover write succeeded. No automatic logout or repeat.
+      if (intent.mode === 'end' && !session.active && session.last_session_id === intent.activeId) setClosedShiftNotice(true);
+    } finally {
+      shiftInFlight.current = false;
+      setShiftSubmitting(false);
+    }
+  }
+
   async function saveShift() {
-    if (!employee || !workSession || !firstReview || !secondReview || shiftInFlight.current || (drawer === 'end' && closingCountPending)) return;
+    if (shiftReadbackRequired || !employee || !workSession || !firstReview || !secondReview || shiftInFlight.current || (drawer === 'end' && closingCountPending)) return;
     const intent = shiftIntent.current;
     if (!intent || intent.employeeId !== employee.id || intent.mode !== drawer ||
         intent.previousId !== workSession.last_session_id || intent.activeId !== (activeShift?.id ?? null)) {
@@ -371,6 +413,7 @@ export default function ReceptionPage() {
       if (mode === 'end' && getStoredUser()?.id === expectedEmployee) setClosedShiftNotice(true);
       await refresh();
     } catch (error) {
+      setShiftReadbackRequired(true);
       setShiftError(error instanceof ApiError && error.status === 409
         ? 'The session changed. Refresh and check your shift before trying again.'
         : 'Could not confirm the work session. Refresh to check whether it was saved, then try again.');
@@ -521,7 +564,7 @@ export default function ReceptionPage() {
           <StatusRow label="Counted cash and variance" value={cash ? `${cash.currency} ${cash.counted_cash} / ${cash.variance}` : 'Unavailable'} />
         </dl>
         </>}
-        <ReceptionPhysicalCashControls employeeId={employee?.id} state={snapshot.physical_cash} canReview={Boolean(snapshot.physical_cash_review_available) && employee?.role === 'owner'} refresh={refresh} />
+        <ReceptionPhysicalCashControls employeeId={employee?.id} state={snapshot.physical_cash} canReview={Boolean(snapshot.physical_cash_review_available) && employee?.role === 'owner'} refresh={async () => { await refresh(); }} />
       </Card>
 
       <Card title="Live Departments" icon="health" headerAction={receptionTicketsUrl && <ExternalLink href={receptionTicketsUrl}>Open POS</ExternalLink>} actions={<>
@@ -603,7 +646,7 @@ export default function ReceptionPage() {
       {employee?.role === 'owner' && <RouteLink href="/owner-notices">Publish and review notices</RouteLink>}
       <OwnerNoticeInbox {...ownerInbox} />
     </Drawer>
-    <Drawer item={(drawer === 'start' || drawer === 'end') && snapshot ? {} : null} title={drawer === 'start' ? 'Open your shift' : 'Close your shift'} onClose={() => { if (!shiftSubmitting) { resumeClosingAfterCash.current = false; setDrawer(null); } }} showSupplemental={false}>
+    <Drawer item={(drawer === 'start' || drawer === 'end') && snapshot ? {} : null} title={drawer === 'start' ? 'Open your shift' : 'Close your shift'} onClose={() => { if (!shiftSubmitting && !shiftReadbackRequired) { resumeClosingAfterCash.current = false; setDrawer(null); } }} showSupplemental={false}>
       <div className={styles.checklist}>
         {workSession ? <>
           <p>Record your Operations work session. This does not clock payroll or confirm Accounting cash.</p>
@@ -613,7 +656,8 @@ export default function ReceptionPage() {
           <p className={styles.note}>Physical counts are separate from Accounting reconciliation. Complete the assigned Accounting workflow separately.</p>
           {drawer === 'end' && closingCountPending && <p role="status">Record closing cash under Daily Transactions. Return to End Shift; your checklist stays here for this session. <button type="button" className="btn secondary" onClick={goToClosingCash}>Go to closing cash</button></p>}
           {shiftError && <p role="alert">{shiftError}</p>}
-          <button type="button" className="btn primary" disabled={shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? (!activeShift || closingCountPending) : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Confirm closing'}</button>
+          {shiftReadbackRequired && <button type="button" className="btn secondary" disabled={shiftSubmitting} onClick={() => void checkShiftResult()}>Check work session</button>}
+          <button type="button" className="btn primary" disabled={shiftReadbackRequired || shiftSubmitting || !firstReview || !secondReview || (drawer === 'end' ? (!activeShift || closingCountPending) : Boolean(activeShift))} onClick={() => void saveShift()}>{shiftSubmitting ? 'Saving…' : drawer === 'start' ? 'Confirm opening' : 'Confirm closing'}</button>
         </> : <>
         <p>{drawer === 'start' ? 'Shift opening is unavailable here.' : 'Shift closing is unavailable here.'}</p>
         <dl className={styles.rows}>
