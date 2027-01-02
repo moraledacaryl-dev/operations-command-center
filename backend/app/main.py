@@ -38,6 +38,7 @@ from .routers.marketing_assets import router as marketing_assets_router
 from .routers.operational_meta import router as operational_meta_router
 from .routers.observability import router as observability_router
 from .routers.privacy import router as privacy_router
+from .routers.app_switcher import router as app_switcher_router
 from .routers.property_media import router as property_media_router
 from .routers.review import router as review_router
 from .routers.uploads_hardened import router as uploads_hardened_router
@@ -145,6 +146,7 @@ app.include_router(bar_router)
 app.include_router(staff_guide_router)
 app.include_router(marketing_assets_router)
 app.include_router(privacy_router)
+app.include_router(app_switcher_router)
 app.include_router(operational_meta_router)
 app.include_router(observability_router)
 app.include_router(property_media_router)

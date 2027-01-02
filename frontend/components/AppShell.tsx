@@ -13,7 +13,9 @@ import { IndependentShiftChallenge } from '@/components/IndependentShiftChalleng
 import { api, Entity } from '@/lib/api';
 import { TrainingStorageGate } from './TrainingStorageGate';
 import { Capability, hasCapability } from '@/lib/capabilities';
-import { loginPath, passwordChangePath, receptionReturnFromLocation } from '@/lib/auth-return';
+import { useAppShortcuts } from '@/lib/use-app-shortcuts';
+import { appSwitcherEnabled } from '@/lib/app-switcher';
+import { APPS_RETURN, loginPath, passwordChangePath, workspaceReturnFromLocation } from '@/lib/auth-return';
 import { canOpenReception, dashboardPathForUser, landingPathForUser, clearStoredUser, DEPARTMENT_CHANGE_EVENT, getCurrentDepartmentId, getStoredUser, setCurrentDepartmentId } from '@/lib/session';
 
 type NavItem = { href: string; label: string; shortLabel?: string; icon: IconName; badge?: number; departmentId?: number };
@@ -122,6 +124,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(()=>{if(isReception||!user?.id||isNaN(Number(user.id))){setCanReceive(false);return;}let stale=false;const refresh=()=>api.deliveryGrant().then(()=>{if(!stale)setCanReceive(true)}).catch(()=>{if(!stale)setCanReceive(false)});void refresh();window.addEventListener('focus',refresh);return()=>{stale=true;window.removeEventListener('focus',refresh);};},[user?.id,path,isReception]);
   useEffect(() => { try { setCompact(localStorage.getItem('ops-sidebar-compact') === 'true'); } catch { /* Storage is optional. */ } }, []);
   const isLogin = path === '/login' || path === '/change-password';
+  const shortcutAccount = isLogin || isReception || path === APPS_RETURN || user?.must_change_password ? undefined : user?.id;
+  const {links: appLinks} = useAppShortcuts(shortcutAccount, true);
+  // The Apps page loads its own links. Keep its breadcrumb and active item
+  // while the server checks the session, without a second request.
+  const showApps = appSwitcherEnabled && (path === APPS_RETURN || Boolean(appLinks?.length));
   const trainingMode = process.env.NEXT_PUBLIC_TRAINING_MODE === 'true';
   // Preserve the exact existing visibility grants; Dashboard does not grant Reception access.
   const canOpenReceptionNav = canSeeAllDepartments || user?.departments?.some((department: Entity) => department.name === 'Front Desk');
@@ -134,17 +141,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Today is a distinct existing summary for department staff. Owners' Dashboard
   // already opens the same '/' page, so do not create two links to one route.
   const todayNavigation: NavItem[] = !trainingMode && dashboardHref !== '/' ? [homeItems[0]] : [];
-  const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), dashboardItem, ...todayNavigation, homeItems[1], ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2)];
-  const isKnownRoute = ['/', '/reception', '/owner-notices', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/stock-requests', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
+  const homeNavigationItems: NavItem[] = [...(trainingMode ? [{href:'/training',label:'Hands-on Training',icon:'check' as const}] : []), dashboardItem, ...todayNavigation, homeItems[1], ...receptionNav, ...(canRequestStock?[{href:"/stock-requests",label:"Request stock",icon:"request" as const}]:[]), ...homeItems.slice(2), ...(showApps ? [{ href: APPS_RETURN, label: 'Apps', icon: 'external' as const }] : [])];
+  const isKnownRoute = ['/', '/reception', '/owner-notices', '/account', '/tasks', '/departments', '/projects', '/review', '/requests', '/shift', '/guests', '/fixes', '/rooms', '/housekeeping', '/expected-deliveries', '/stock-requests', '/staff-supply-purchases', '/bar', '/posts', '/history', '/notifications', '/approvals', '/approve', '/my-work', '/staff-guide', '/admin', ...(trainingMode ? ['/training'] : []), ...(appSwitcherEnabled ? [APPS_RETURN] : [])].some(route => route === '/' ? path === '/' : path === route || path.startsWith(`${route}/`));
 
   useEffect(() => {
     const stored = getStoredUser();
-    if (path === '/reception' && !stored) router.replace(loginPath('/reception'));
+    if ((path === '/reception' || (appSwitcherEnabled && path === APPS_RETURN)) && !stored) router.replace(loginPath(path));
     if (path === '/reception' && stored && (trainingMode || !stored.must_change_password) && !canOpenReception(stored)) {
       router.replace(landingPathForUser(stored));
     }
     if (path === '/training' && trainingMode && !stored) router.replace('/login?next=/training');
-    if (!trainingMode && stored?.must_change_password && path !== '/change-password' && path !== '/login') router.replace(passwordChangePath(receptionReturnFromLocation(path)));
+    if (!trainingMode && stored?.must_change_password && path !== '/change-password' && path !== '/login') router.replace(passwordChangePath(workspaceReturnFromLocation(path)));
     setUser(stored);
     setDeptId(getCurrentDepartmentId(stored));
     setMobileOpen(false);
@@ -273,7 +280,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (isLogin) return <>{children}</>;
   if (user?.must_change_password && !trainingMode) return null;
   if (!isKnownRoute) return <>{children}</>;
-  if (!user) return <SignInRequired next={receptionReturnFromLocation(path)} />;
+  if (!user) return <SignInRequired next={workspaceReturnFromLocation(path)} />;
   if (isReception) return <div id="operations-app-root" className="ops-reception-root">
     {trainingMode && <div className="ops-demo-banner" role="note" aria-label="Practice only"><strong>PRACTICE ONLY</strong> · Use made-up guest details</div>}
     <TrainingPracticeBoundary enabled={trainingMode} user={user}>{children}</TrainingPracticeBoundary>

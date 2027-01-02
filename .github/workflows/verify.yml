@@ -226,3 +226,16 @@ jobs:
           path: frontend/test-results/role-dashboard-production/**
           if-no-files-found: warn
           retention-days: 7
+      - name: Verify named shortcuts on a separate local fixture build
+        env:
+          OPERATIONS_APP_SWITCHER_BROWSER_TEST: 'true'
+          APP_SWITCHER_SCREENSHOT_DIR: test-results/named-shortcuts
+        run: npx playwright test --config=playwright.config.ts e2e/app-switcher.spec.ts --reporter=line
+      - name: Retain fictional shortcut screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: named-shortcut-previews
+          path: frontend/test-results/named-shortcuts/*.png
+          if-no-files-found: warn
+          retention-days: 7

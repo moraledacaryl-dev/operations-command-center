@@ -4,12 +4,12 @@ import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { clearStoredUser } from '@/lib/session';
-import { loginPath, receptionReturn } from '@/lib/auth-return';
+import { loginPath, workspaceReturn } from '@/lib/auth-return';
 
 export default function FirstPasswordPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = receptionReturn(searchParams.get('next'));
+  const next = workspaceReturn(searchParams.get('next'));
   const [temporary, setTemporary] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');

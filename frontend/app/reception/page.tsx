@@ -7,6 +7,8 @@ import { Icon, type IconName } from '@/components/Icon';
 import { OwnerNoticeInbox, useOwnerNoticeInbox } from '@/components/OwnerNoticeInbox';
 import { ReceptionPhysicalCashControls } from '@/components/ReceptionPhysicalCashControls';
 import { api, ApiError } from '@/lib/api';
+import { useAppShortcuts } from '@/lib/use-app-shortcuts';
+import { appSwitcherEnabled } from '@/lib/app-switcher';
 import { useLatestRequest } from '@/lib/operation-hooks';
 import { formatPropertyDateTime, propertyDateInput } from '@/lib/property-dates';
 import type { ReceptionDrawerSummary, ReceptionSnapshot } from '@/lib/reception';
@@ -154,6 +156,11 @@ function RouteLink({ href, children, onClick }: { href: string; children: ReactN
 function ExternalLink({ href, children }: { href: string | undefined; children: ReactNode }) { return href ? <a href={href} className={styles.route} target="_blank" rel="noopener noreferrer"><span>{children} (new tab)</span><Icon name="arrow" /></a> : null; }
 
 
+function DutyLink({href, label}: {href?: string; label: string}) {
+  return href ? <a className={styles.dutyLink} href={href} target="_blank" rel="noopener noreferrer"
+    aria-label={label + ' (new tab)'}>{label}<Icon name="external" /></a> : null;
+}
+
 function StatusRow({ label, value }: { label: string; value: ReactNode }) {
   return <div className={styles.line}><dt>{label}</dt><dd>{value}</dd></div>;
 }
@@ -229,6 +236,13 @@ export default function ReceptionPage() {
   const [signoutError, setSignoutError] = useState(false);
   const signoutInFlight = useRef(false);
   const employee = snapshot?.employee;
+  const {links: shortcuts} = useAppShortcuts(employee?.id, true);
+  const reviewed = (href?: string) => shortcuts?.some(link => link.href === href) ? href : undefined;
+  const plan = reviewed('https://accounting.hiddenoasis.app/breakfast-planning');
+  const sendIncluded = reviewed('https://pos.hiddenoasis.app/reception-breakfast');
+  const extraMeals = appSwitcherEnabled ? reviewed(receptionBreakfastUrl) : receptionBreakfastUrl;
+  const drawerUrl = appSwitcherEnabled ? reviewed(receptionAccountingUrl) : receptionAccountingUrl;
+  const ticketsUrl = appSwitcherEnabled ? reviewed(receptionTicketsUrl) : receptionTicketsUrl;
   const ownerInbox = useOwnerNoticeInbox(status === 'denied' ? undefined : employee?.id ?? sessionHint);
   const featuredNotice = ownerInbox.inbox?.items[0];
   const { deliveryCount, canRequestStock } = useInventory(employee?.id, Boolean(snapshot?.can_receive));
@@ -503,7 +517,11 @@ export default function ReceptionPage() {
           : <p className={styles.note}>No tasks due today.</p>}
       </Card>
 
-      <Card title="Breakfast" icon="sun" actions={receptionBreakfastUrl && <ExternalLink href={receptionBreakfastUrl}>Open POS</ExternalLink>}>
+      <Card title="Breakfast" icon="sun" actions={appSwitcherEnabled ? (plan || sendIncluded || extraMeals) && <>
+        <DutyLink href={plan} label="Plan breakfast" />
+        <DutyLink href={sendIncluded} label="Send included meals" />
+        <DutyLink href={extraMeals} label="Breakfast and extras" />
+      </> : receptionBreakfastUrl && <ExternalLink href={receptionBreakfastUrl}>Open POS</ExternalLink>}>
         <dl className={styles.rows}>
           <StatusRow label="Today’s pending choices" value={pendingBreakfastLabel(pendingBreakfast?.days[0])} />
           <StatusRow label="Tomorrow’s pending choices" value={pendingBreakfastLabel(pendingBreakfast?.days[1])} />
@@ -512,7 +530,7 @@ export default function ReceptionPage() {
         <p className={styles.note}>Pending choices only. Guest allowance and service status are unavailable.</p>
       </Card>
 
-      <Card title="Daily Transactions" icon="review" headerAction={receptionAccountingUrl && <ExternalLink href={receptionAccountingUrl}>Open Accounting</ExternalLink>}>
+      <Card title="Daily Transactions" icon="review" headerAction={drawerUrl && (appSwitcherEnabled ? <DutyLink href={drawerUrl} label="View drawer" /> : <ExternalLink href={drawerUrl}>Open Accounting</ExternalLink>)}>
         {drawerSummary ? <DrawerSummary summary={drawerSummary} /> : <>
         {cash && <p className={styles.caption}>One closed cash reconciliation for {cash.business_date} · fetched {time.format(new Date(cash.fetched_at))}. Not a daily total.</p>}
         <dl className={styles.rows}>
@@ -524,7 +542,7 @@ export default function ReceptionPage() {
         <ReceptionPhysicalCashControls employeeId={employee?.id} state={snapshot.physical_cash} canReview={Boolean(snapshot.physical_cash_review_available) && employee?.role === 'owner'} refresh={refresh} />
       </Card>
 
-      <Card title="Live Departments" icon="health" headerAction={receptionTicketsUrl && <ExternalLink href={receptionTicketsUrl}>Open POS</ExternalLink>} actions={<>
+      <Card title="Live Departments" icon="health" headerAction={ticketsUrl && (appSwitcherEnabled ? <DutyLink href={ticketsUrl} label="View tickets" /> : <ExternalLink href={ticketsUrl}>Open POS</ExternalLink>)} actions={<>
         <RouteLink href="/housekeeping">Room cleaning</RouteLink>
         {snapshot.can_receive && <RouteLink href="/expected-deliveries">Expected deliveries</RouteLink>}
         {canRequestStock && <RouteLink href="/stock-requests">Request stock</RouteLink>}
@@ -566,6 +584,7 @@ export default function ReceptionPage() {
     </div>}
 
     <nav className={styles.shortcuts} aria-label="Reception shortcuts">
+      {shortcuts?.length ? <RouteLink href="/apps">Apps</RouteLink> : null}
       <RouteLink href="/">Operations home</RouteLink>
       {snapshot && <><RouteLink href="/my-work">My Work</RouteLink><RouteLink href="/housekeeping">Housekeeping</RouteLink></>}
     </nav>
