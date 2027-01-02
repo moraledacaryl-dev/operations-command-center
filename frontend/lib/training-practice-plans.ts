@@ -23,10 +23,10 @@ export const PRACTICE_PLANS: Record<string, PracticePlan> = {
   'staff-handover': {
     goal: 'Read what the previous shift left unfinished.',
     show: 'Open Shift handover, choose Urgent, read the Night handover from your department, and check its status.',
-    help: 'Find the highlighted handover. Read its saved status before answering. If loading fails, choose Retry handover list. If it says Read-only handover, ask the responsible lead to update it.',
+    help: 'Find the highlighted handover. Read its saved status before answering. If loading fails or the list is incomplete, choose Retry handover list. Counts may be unavailable; do not assume no notes. If it says Read-only handover, ask the responsible lead to update it.',
     self: 'Use Urgent and Unresolved without arrows. Open a handover and read its saved status.',
     checks: 'The app checks your filter clicks. A trainer should confirm that you understood the note and its follow-up.',
-    safety: 'Seen means acknowledged, not resolved. A missing or unavailable note is not proof of completion. Do not use another employee’s login.',
+    safety: 'Seen means acknowledged, not resolved. A missing note or unavailable count is not proof of completion. If acknowledgement is unconfirmed, use Refresh handover and read the original title, details and status before acting; ask the lead if changed or unclear. Do not use another employee’s login.',
   },
   'staff-rooms': {
     goal: 'Find a guest room and check whether a problem is already reported.',
@@ -95,7 +95,7 @@ export const PRACTICE_PLANS: Record<string, PracticePlan> = {
   'shift-writing': {
     goal: 'Leave a useful note for the next shift.',
     show: 'Find unresolved handovers and read what information is missing.',
-    help: 'Write a fictional note with the problem, responsible person, and next check. If publication is not confirmed, select Check saved handovers and find the original reference before doing anything else.',
+    help: 'Write a fictional note with the problem, responsible person, and next check. If publication is not confirmed, select Check saved handovers and find the original reference before doing anything else. If the list is incomplete or its counts are unavailable, select Retry handover list and check again; do not publish another copy.',
     self: 'If authorized, save the practice handover and carry it forward; otherwise practise the shift filters independently.',
     checks: 'The app checks your saved note and its status.',
     safety: 'If Carry forward is not confirmed, select Refresh handover and check whether the original is already Follow. A note does not complete the job or change any other app’s records.',

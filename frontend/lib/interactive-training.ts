@@ -42,8 +42,8 @@ export const TRAINING_LESSONS: readonly TrainingLesson[] = [
   {
     id: 'staff-handover', title: 'Reading a shift handover', summary: "Read what the previous shift left for you.",
     steps: [
-      { path: '/shift', selector: '[aria-label="Shift note filters"] [data-tab-value="Urgent"]', title: "Find urgent handovers", advanceOnClick: true, requiresAction: true, body: "Select Urgent to see handovers needing attention. The lesson advances after you click the highlighted Urgent tab." },
-      { path: '/shift', selector: '.ops-handover-card, .ops-module', title: "Read the note", body: "Check the problem, who is handling it and what needs to happen next. Reading a note does not finish the work." },
+      { path: '/shift', selector: '[aria-label="Shift note filters"] [data-tab-value="Urgent"]', title: "Find urgent handovers", advanceOnClick: true, requiresAction: true, body: "Select Urgent to see handovers needing attention. If the list is incomplete or counts are unavailable, use Retry handover list before deciding there are no notes. The lesson advances after you click the highlighted Urgent tab." },
+      { path: '/shift', selector: '.ops-handover-card, .ops-module', title: "Read the note", body: "Read the original saved note: check its title, details, who is handling it and what happens next. If an acknowledgement is not confirmed, choose Refresh handover and read the current note before choosing another action. Reading a note does not finish the work." },
       { path: '/shift', selector: '.ops-module', title: "Ask for help", body: "Tell your lead if you cannot finish the work or change its status. Use your own login." },
     ],
   },
@@ -128,7 +128,7 @@ export const TRAINING_LESSONS: readonly TrainingLesson[] = [
     id: 'shift-writing', title: "Writing a shift note", summary: "Tell the next shift what still needs doing.",
     requirement: 'manage_department',
     steps: [
-      { path: '/shift', selector: '[aria-label="Shift note filters"]', title: "Read unfinished notes", body: "Check what is already waiting before adding a note." },
+      { path: '/shift', selector: '[aria-label="Shift note filters"]', title: "Read unfinished notes", body: "Check what is already waiting before adding a note. If Retry handover list is offered or the list is incomplete, retry first; do not treat missing notes as permission to publish a copy." },
       { path: '/shift', selector: '[data-testid="create-shift"]', title: "Open New handover", body: "Select New handover to open the form.", advanceOnClick: true, requiresAction: true },
       { path: '/shift', selector: '[data-testid="create-shift-form"] .form-grid', title: "Explain the next action", body: "Add the problem, who is handling it and when to check again. Example: Solace AC is still warm. Maintenance is checking it. Call the guest by 10 AM." },
       { path: '/shift', selector: '[data-testid="create-shift-form"] .toolbar button.secondary', title: "Close this example", body: "Choose Cancel. You will save a note during the hands-on practice.", advanceOnClick: true },

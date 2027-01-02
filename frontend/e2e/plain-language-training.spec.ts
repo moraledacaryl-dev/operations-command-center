@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { PRACTICE_SCENARIOS } from '../lib/practice-scenarios';
 import { plainWordsForScenario } from '../lib/training-plain-language';
+import { TRAINING_LESSONS } from '../lib/interactive-training';
+import { COURSE_GUIDES, courseGuideFor } from '../lib/training-course';
+import { PRACTICE_PLANS } from '../lib/training-practice-plans';
 
 test('first situation explains exactly what the guest reported and what staff failed to do', () => {
   const first = PRACTICE_SCENARIOS.find(item => item.id === 'shift-unresolved');
@@ -68,4 +71,29 @@ test('a new staff trainee sees a concrete situation and its vocabulary before ch
   await expect(page.getByTestId('scenario-triage')).not.toContainText('The guest has not yet received a status update');
   await expect(page.getByTestId('scenario-priority')).toHaveValue('');
   await expect(page.getByTestId('open-real-screens')).toHaveAttribute('href', '/');
+});
+
+// Source parity with #360: missing pages and unconfirmed writes are not verified absence.
+test('handover lessons teach incomplete-list recovery for every department without adding staff permissions', () => {
+  for (const department of ['Front Desk', 'Housekeeping', 'Café', 'Kitchen', 'Maintenance', 'Marketing', 'Security', 'Bar']) {
+    const guide = courseGuideFor('staff-handover', department, department === 'Front Desk')!;
+    expect(guide.explanation).toContain('Retry handover list');
+    expect(guide.explanation).toContain('Unavailable counts');
+    expect(guide.explanation).toContain('Refresh handover');
+    expect(guide.questions).toHaveLength(2);
+    const scenario = guide.branches![0];
+    expect(scenario.question).toContain('list is incomplete');
+    expect(scenario.choices[scenario.correct]).toContain('Retry handover list');
+    expect(scenario.response).toContain('rather than assuming');
+  }
+  const read = TRAINING_LESSONS.find(lesson => lesson.id === 'staff-handover')!;
+  const write = TRAINING_LESSONS.find(lesson => lesson.id === 'shift-writing')!;
+  expect(read.requirement).toBeUndefined();
+  expect(write.requirement).toBe('manage_department');
+  expect(read.steps[0].body).toContain('counts are unavailable');
+  expect(read.steps[1].body).toContain('Refresh handover');
+  expect(write.steps[0].body).toContain('retry first');
+  expect(PRACTICE_PLANS['staff-handover'].safety).toContain('unavailable count is not proof');
+  expect(PRACTICE_PLANS['shift-writing'].help).toContain('do not publish another copy');
+  expect(COURSE_GUIDES['shift-writing'].explanation).toContain('do not start a fresh copy');
 });
