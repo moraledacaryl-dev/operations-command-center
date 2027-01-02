@@ -33,6 +33,7 @@ type Review = {
   register_link_allowed?: boolean;
   payment_unavailable_reason: string | null;
   payment_evidence: {
+    quantities_by_tender?: Record<"cash" | "online", Partial<Counts>> | null;
     quantities: Partial<Counts>; net_cash_centavos: number; net_online_centavos: number;
     tender_centavos: { cash_refunded: number; online_refunded: number };
   } | null;
@@ -137,6 +138,16 @@ function OwnerReviewCard({ data, blocked, onCorrect }:{
         <td>{data.count_difference[key]}</td><td>{data.payment_evidence?.quantities[key] ?? '—'}</td></tr>)}</tbody>
       <tfoot><tr><th scope="row">Total chargeable</th><td>{chargeableTotal(data.security_corrected)}</td><td>{chargeableTotal(data.reception_corrected)}</td><td>{chargeableTotal(data.count_difference)}</td><td>{confirmedPaidTotal(data.payment_evidence?.quantities) ?? '—'}</td></tr></tfoot>
     </table></div>
+    {data.payment_evidence && <div className={styles.row}>
+      {(['cash', 'online'] as const).map(method => {
+        const counts = data.payment_evidence?.quantities_by_tender?.[method];
+        const total = confirmedPaidTotal(counts);
+        return <span key={method}>{method === 'cash' ? 'Cash' : 'Online'} admissions: {
+          counts && total != null
+            ? `${total} (adults ${counts.chargeable_adult}, kids ${counts.chargeable_child}, other ${counts.other_chargeable})`
+            : 'unavailable'}</span>;
+      })}
+    </div>}
     {data.security_minus_paid && data.reception_minus_paid && <details><summary>Paid admission differences</summary>
       <ul>{CATEGORIES.filter(key => key in (data.security_minus_paid || {})).map(key => <li key={key}>{LABELS[key]}: Security {data.security_minus_paid?.[key]}, Reception {data.reception_minus_paid?.[key]}</li>)}</ul></details>}
     <details><summary>Original count and named history ({data.history.length})</summary>

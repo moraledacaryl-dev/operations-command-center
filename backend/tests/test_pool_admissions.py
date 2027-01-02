@@ -49,7 +49,35 @@ def proof(*receipts):
                            "approved-fictional-map-v1", True, tuple(receipts))
 
 
+def split_review(swap=False):
+    adult = PoolReceipt("A", (AdmissionLine("A1", Category.ADULT, 2),),
+                        30000, 0, 0 if swap else 30000, 30000 if swap else 0)
+    child = PoolReceipt("B", (AdmissionLine("B1", Category.CHILD, 3),),
+                        30000, 0, 30000 if swap else 0, 0 if swap else 30000)
+    return owner_review(counts(Side.SECURITY, SEC, 2, 3), counts(Side.RECEPTION, REC, 2, 3),
+                        OWNER, proof(adult, child), NOW)
+
+
 class PoolAdmissionContractTests(unittest.TestCase):
+    def test_equal_value_tenders_preserve_actual_admissions(self):
+        for swap in (False, True):
+            review = split_review(swap)
+            self.assertEqual(review["status"], "matched")
+            self.assertEqual(review["security_original"]["included_guest"], 2)
+            evidence = review["payment_evidence"]
+            self.assertEqual(evidence["net_cash_centavos"], 30000)
+            self.assertEqual(evidence["net_online_centavos"], 30000)
+            split = evidence["quantities_by_tender"]
+            self.assertEqual(split["online" if swap else "cash"],
+                             {"chargeable_adult": 2, "chargeable_child": 0, "other_chargeable": 0})
+            self.assertEqual(split["cash" if swap else "online"],
+                             {"chargeable_adult": 0, "chargeable_child": 3, "other_chargeable": 0})
+
+    def test_mixed_receipt_has_no_inferred_split(self):
+        result = owner_review(counts(Side.SECURITY, SEC), counts(Side.RECEPTION, REC),
+                              OWNER, proof(receipt()), NOW)
+        self.assertIsNone(result["payment_evidence"]["quantities_by_tender"])
+
     def test_blind_response_and_owner_review(self):
         sec, rec = counts(Side.SECURITY, SEC), counts(Side.RECEPTION, REC)
         view = staff_view(sec, SEC)
