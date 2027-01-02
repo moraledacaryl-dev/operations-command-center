@@ -653,3 +653,49 @@ def test_handover_exact_note_actor_version_and_replay(workspace):
     sign_in(client, 3)
     assert client.get(f"/api/shift-notes/{note_id}").status_code == 403
     assert client.post(next_path, json={**first, "expected_actor_id": 3, "expected_updated_at": fresh["updated_at"]}, headers=headers).status_code == 403
+
+
+def test_seen_handover_remains_for_next_manila_day_until_resolved(workspace, monkeypatch):
+    from app.auto_archive import run_auto_archive
+
+    client, session = workspace
+    headers = {"Origin": ORIGIN}
+    with session() as db:
+        for user_id in (1, 2):
+            db.get(models.User, user_id).role = "lead"
+        note_id = db.query(models.ShiftNote.id).filter_by(title="Reception handover").scalar()
+        db.commit()
+
+    sign_in(client, 1)
+    detail = client.get(f"/api/shift-notes/{note_id}").json()
+    ack = client.post(f"/api/workflow/shift-notes/{note_id}/acknowledge",
+        json={"expected_actor_id": 1, "expected_updated_at": detail["updated_at"]},
+        headers=headers)
+    assert ack.status_code == 200 and ack.json()["status"] == "Seen"
+    next_day = NOW + timedelta(days=1)
+    monkeypatch.setattr("app.auto_archive.utc_now", lambda: next_day)
+    monkeypatch.setattr("app.routers.reception.utc_now", lambda: next_day)
+    with session() as db:
+        row = db.get(models.ShiftNote, note_id)
+        # Set fixture timestamps relative to the frozen Manila business date.
+        row.updated_at = NOW
+        row.seen_at = NOW
+        db.commit()
+        assert run_auto_archive(db)["shift"] == 0
+        assert run_auto_archive(db)["shift"] == 0
+    assert client.post("/api/auth/logout", headers=headers).status_code == 200
+    sign_in(client, 2)
+    assert client.get("/api/reception").json()["handover"]["id"] == note_id
+    next_detail = client.get(f"/api/shift-notes/{note_id}").json()
+    assert next_detail["status"] == "Seen" and next_detail["seen_by_id"] == 1
+    assert "resolve-seen" in next_detail["allowed_actions"]
+    close = client.post(f"/api/workflow/shift-notes/{note_id}/resolve-seen",
+        json={"expected_actor_id": 2, "expected_updated_at": next_detail["updated_at"]},
+        headers=headers)
+    assert close.status_code == 200 and close.json()["status"] == "Done"
+    assert client.get("/api/reception").json()["handover"] is None
+    with session() as db:
+        assert db.query(models.ActivityLog).filter_by(entity_type="shift-notes",
+            entity_id=note_id, action="acknowledge").count() == 1
+        assert db.query(models.ActivityLog).filter_by(entity_type="shift-notes",
+            entity_id=note_id, action="resolve-seen").count() == 1

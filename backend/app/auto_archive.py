@@ -66,9 +66,13 @@ def run_auto_archive(db: Session, *, actor_id: int | None = None) -> dict:
             archive(project, "projects", "done_3d")
             counts["projects"] += 1
 
-    for note in db.query(models.ShiftNote).filter(models.ShiftNote.hidden_from_active == False, models.ShiftNote.status.in_(["Seen", "Done"])).all():
+    # Seen means the next shift has acknowledged receipt, not that the
+    # operational issue is resolved. The dashboard and "Move finished work
+    # to History" promise must retain outstanding handovers across rollover.
+    # Previously archived rows are not changed or silently reopened here.
+    for note in db.query(models.ShiftNote).filter(models.ShiftNote.hidden_from_active == False, models.ShiftNote.status == "Done").all():
         if note.updated_at and note.updated_at < now - timedelta(hours=12):
-            archive(note, "shift-notes", "seen_next_shift")
+            archive(note, "shift-notes", "resolved_12h")
             counts["shift"] += 1
 
     db.commit()

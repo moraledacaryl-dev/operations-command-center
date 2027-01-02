@@ -58,7 +58,7 @@ def test_only_owner_admin_can_run_global_archive_even_with_forged_body(context, 
     (m.Post, "Posted", "posts", "posted"),
     (m.Memo, "Active", "memos", "expired"),
     (m.Project, "Done", "projects", "done_3d"),
-    (m.ShiftNote, "Seen", "shift-notes", "seen_next_shift"),
+    (m.ShiftNote, "Done", "shift-notes", "resolved_12h"),
 ])
 def test_every_manually_archived_record_keeps_an_attributed_audit_and_retry_is_safe(context, model, status, resource, reason):
     db, client, user, other = context
@@ -111,3 +111,34 @@ def test_audit_failure_cannot_commit_archive_without_its_attribution(context):
     db.refresh(task)
     assert task.hidden_from_active is False and task.archived_at is None
     assert db.query(m.ActivityLog).one().message == "Existing evidence"
+
+
+def test_seen_handover_is_not_finished_work_and_remains_visible_after_archive_retry(context):
+    db, client, _, other = context
+    old = utc_now() - timedelta(days=2)
+    seen = m.ShiftNote(title="Acknowledged unresolved handover", status="Seen",
+        department_id=other.id, updated_at=old, seen_at=old)
+    follow = m.ShiftNote(title="Follow-up still needed", status="Follow",
+        department_id=other.id, updated_at=old)
+    pending = m.ShiftNote(title="Unread handover", status="New",
+        department_id=other.id, updated_at=old)
+    resolved = m.ShiftNote(title="Resolved handover", status="Done",
+        department_id=other.id, updated_at=old, completed_at=old)
+    legacy = m.ShiftNote(title="Historical previously archived acknowledgement", status="Seen",
+        department_id=other.id, updated_at=old, hidden_from_active=True,
+        archived_at=old, archive_reason="seen_next_shift")
+    db.add_all([seen, follow, pending, resolved, legacy]); db.commit()
+
+    assert client.post("/api/auto-archive/run").json()["shift"] == 1
+    assert client.post("/api/auto-archive/run").json()["shift"] == 0
+    for row in (seen, follow, pending, resolved, legacy):
+        db.refresh(row)
+    assert not any(row.hidden_from_active for row in (seen, follow, pending))
+    assert seen.status == "Seen" and seen.seen_at == old
+    assert resolved.hidden_from_active and resolved.archive_reason == "resolved_12h"
+    assert legacy.hidden_from_active and legacy.archive_reason == "seen_next_shift"
+    logs = db.query(m.ActivityLog).all()
+    assert len(logs) == 1 and logs[0].entity_id == resolved.id
+    result = client.get("/api/dashboard", params={"department_id": other.id})
+    assert result.status_code == 200
+    assert {row["id"] for row in result.json()["previous_shift"]} == {seen.id, follow.id, pending.id}
