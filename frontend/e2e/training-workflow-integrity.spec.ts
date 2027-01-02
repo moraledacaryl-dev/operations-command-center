@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { verifyWorkflowStep } from '../lib/training-workflows';
+import { courseGuideFor } from '../lib/training-course';
+import { PRACTICE_PLANS } from '../lib/training-practice-plans';
+import { verifyWorkflowStep, workflowInstructions } from '../lib/training-workflows';
 import type { TrainingWorkflowSession } from '../lib/training-workflows';
 
 const owner = '9701';
@@ -69,8 +71,7 @@ test('task requires a saved real assignee, not merely High priority and title', 
   expect(verifyWorkflowStep(session, [{ ...orphan, assigned_to_id: 77 }]).passed).toBe(true);
 });
 
-test('saved-work exercises tell learners the urgency their practice requires', async () => {
-  const { workflowInstructions } = await import('../lib/training-workflows');
+test('saved-work exercises tell learners the urgency their practice requires', () => {
   for (const [kind, expected] of [
     ['guest-ac', 'Urgency to High'], ['fd-broken-shower', 'Urgency to High'],
     ['mt-light-fault', 'Urgency to High'], ['manager-evidence', 'Priority to Urgent'],
@@ -90,10 +91,7 @@ test('guest exercise does not accept instructions to withhold inspection and gue
 });
 
 
-test('handover lessons teach released read-only role, status and uncertain-result recovery without duplicate publication', async () => {
-  const { courseGuideFor } = await import('../lib/training-course');
-  const { PRACTICE_PLANS } = await import('../lib/training-practice-plans');
-  const { workflowInstructions } = await import('../lib/training-workflows');
+test('handover lessons teach released read-only role, status and uncertain-result recovery without duplicate publication', () => {
   for (const department of ['Front Desk', 'Security', 'Kitchen', 'Café', 'Housekeeping', 'Bar']) {
     const guide = courseGuideFor('staff-handover', department, department === 'Front Desk')!;
     expect(guide.explanation).toContain('Seen means someone acknowledged it');
