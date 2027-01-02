@@ -312,6 +312,7 @@ def _payment_evidence(window: Window, snapshot: ReceiptSnapshot | None, now: dat
         if len(ids) != len(set(ids)):
             raise RuleError("Duplicate receipts in the source.")
         quantities = {c: 0 for c in CHARGEABLE}
+        by_tender = {method: {c.value: 0 for c in CHARGEABLE} for method in ("cash", "online")}
         unused_refunded = {c: 0 for c in CHARGEABLE}
         tender = {key: 0 for key in ("cash_received", "online_received", "cash_refunded", "online_refunded")}
         for receipt in snapshot.receipts:
@@ -319,7 +320,13 @@ def _payment_evidence(window: Window, snapshot: ReceiptSnapshot | None, now: dat
                 raise RuleError("Receipt eligibility, mixed tender, or refund needs review.")
             if receipt.status == "void_before_entry":
                 continue
+            # Never allocate mixed receipts by price or by tender proportion.
+            if receipt.cash_received and receipt.online_received:
+                by_tender = None
+            method = "cash" if receipt.cash_received else "online"
             for line in receipt.lines:
+                if by_tender is not None:
+                    by_tender[method][line.category.value] += line.quantity - line.unused_refunded
                 quantities[line.category] += line.quantity - line.unused_refunded
                 unused_refunded[line.category] += line.unused_refunded
             for key in tender:
@@ -329,6 +336,7 @@ def _payment_evidence(window: Window, snapshot: ReceiptSnapshot | None, now: dat
             checked_int(amount, 0, MAX_AMOUNT, "Receipt tender total is excessive.")
         return {
             "quantities": {k.value: v for k, v in quantities.items()},
+            "quantities_by_tender": by_tender,
             "tender_centavos": tender,
             "unused_refunded_quantities": {k.value: v for k, v in unused_refunded.items()},
             "net_cash_centavos": tender["cash_received"] - tender["cash_refunded"],
