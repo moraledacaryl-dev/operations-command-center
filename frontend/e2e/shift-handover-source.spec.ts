@@ -133,8 +133,9 @@ test('missing handovers never look clear on mobile and refresh restores the read
   const data = await fixture(page, staff);
   await page.route('**/api/dashboard*', route => route.fulfill({ json: { counts: {} } }), { times: 1 });
   await page.goto('/');
-  await expect(page.getByText(/Couldn’t load this section/)).toBeVisible();
-  await expect(page.getByText('No handover notes')).toHaveCount(0);
+  const handover = page.locator('section.today-list').filter({ has: page.getByRole('heading', { name: 'Shift handover', exact: true }) });
+  await expect(handover.getByText(/Couldn’t load this section/)).toBeVisible();
+  await expect(handover.getByText('No handover notes')).toHaveCount(0);
   await page.getByRole('button', { name: 'Refresh overview' }).click();
   const link = page.getByRole('link', { name: /Fictional handover/ });
   await expect(link).toBeVisible();
